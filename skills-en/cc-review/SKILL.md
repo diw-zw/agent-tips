@@ -1,0 +1,339 @@
+---
+name: code-review
+description: Pre-PR code review for branch changes. Use when the user wants to review changes before opening a PR, asks to check their current branch for issues, or requests a code review. Analyzes the diff against the base branch for code quality, bugs, security vulnerabilities, logic errors, and style/convention violations. Provides detailed analysis with file and line references and improvement suggestions.
+---
+
+# Code Review Skill
+
+Review code changes on a local branch before opening a PR. Use seven parallel agents to examine different dimensions, verify how each issue relates to the current changes, and then filter by confidence. No specific vendor or model is required.
+
+**Philosophy**: Read broadly for context, but rigorously establish the current PR's responsibility. Explore error handling, edge cases, and failure modes thoroughly when gathering candidates. In the final report, include only evidence-backed issues that fall within the current PR's responsibility as formal findings. Do not turn potential improvements directly into work the author must complete.
+
+## When to Use
+
+Activate when user:
+
+- Asks to review changes before opening a PR
+- Wants a code review of their current branch
+- Says things like "review my changes", "check my code", "ready for PR"
+
+## Review Scope and Responsibility
+
+Reading may extend beyond the diff, but the scope of formal findings must not expand automatically just because more code was read. Judge separately whether an issue is valid, whether it is the current PR's responsibility, and whether it requires action before merge. A single score cannot replace these three judgments.
+
+Classify each candidate by its relationship to the PR, with evidence of behavior or dependencies before and after the change:
+
+- **Introduced by this PR**: New or changed behavior violates confirmed requirements, contracts, or necessary constraints.
+- **Made reachable or amplified by this PR**: Explain how new call paths, inputs, retries, concurrency, or usage scope change the risk of an existing issue.
+- **Resolution required to achieve this PR's goal**: The issue already exists, but the confirmed goal cannot be achieved without addressing it. Prove the specific dependency; "improving things while we are here" is not sufficient. Also consider changing the current implementation to avoid that dependency.
+- **Unrelated pre-existing issue or out-of-scope requirement**: This PR neither introduces nor amplifies the issue, and does not depend on its resolution. Exclude it from formal findings.
+- **Pending confirmation**: Decisive requirement or causal evidence is missing. Do not treat it as a confirmed defect; list it as an open question only if it affects the current review's conclusion.
+
+Whether a line was modified does not determine responsibility. A failure in unchanged code may be triggered by this PR; changing a function does not oblige the author to clean up all of its historical issues. Never skip the responsibility check because an issue is severe or has high confidence.
+
+## Review Process
+
+Follow these steps precisely:
+
+### Step 1: Eligibility Check
+
+Check if the branch is eligible for review:
+
+- Is the branch the same as the base branch (nothing to review)?
+- Are there any uncommitted changes that should be committed first?
+- Are there any changes at all?
+
+If not eligible, explain why and stop.
+
+### Step 2: Gather Applicable Project Guidelines
+
+Along with instructions already loaded in the current environment, find project guidelines that apply to the changed files:
+
+- Instruction files such as `AGENTS.md` at the repository root and along the directory path to each changed file, plus ancestor-directory rules that the environment explicitly declares applicable
+- Contribution guides, coding standards, and review conventions explicitly designated by the project, such as relevant sections of `CONTRIBUTING.md` or `README.md`
+- Project rule configurations supported by the current environment, applying their directory scope, file-matching criteria, and activation conditions
+
+Use rule files specific to other tools only when the current environment or project explicitly declares them applicable; do not require those files. Follow the environment's instruction precedence and rule scope, and do not combine unrelated rules.
+
+Record the guideline files and specific provisions actually used for subsequent checks and citations. If no project guidelines are found, continue reviewing correctness, security, and the other dimensions. Do not invent project conventions or treat missing guideline files as a defect.
+
+### Step 3: Confirm Scope and Purpose, Then Summarize Changes
+
+Confirm the actual base branch and record the commits for base, head, and merge-base. Replace `origin/main` consistently in the following commands with the actual base branch. Then examine the diff and commit history:
+
+1. Run `git diff origin/main...HEAD`
+2. Run `git log --oneline $(git merge-base HEAD origin/main)..HEAD`
+3. Summarize behavior before and after the changes using the user's requirements, an existing PR description if available, related designs, API contracts, tests, and relevant implementation
+
+Prepare a shared scope statement for all review agents:
+
+- The current goal, acceptance requirements, and explicit non-goals, with sources. Do not invent product requirements.
+- Supported inputs, runtime environments, and callers, plus compatibility, security, and data constraints that must be preserved.
+- Relevant files, key call paths, behavior changes, and applicable project guidelines.
+- Confirmed facts, inferences, and assumptions awaiting confirmation. The current implementation or a lack of tests alone does not establish that behavior meets requirements.
+
+If there is no PR description, use available materials rather than stopping. When requirements are unclear, continue checking issues supported by sufficient existing evidence. Ask the user about, or list as open questions, only ambiguities that materially affect the conclusion. Do not present speculation as a defect.
+
+### Step 4: Review All Seven Dimensions
+
+Launch 7 parallel agents to independently review the changes. Give each agent the same base/head, scope statement, project guidelines, and this skill's rules for responsibility classification, scoring, exclusions, and fix boundaries. Each agent handles only its assigned dimension and must not expand the PR's goals to fit its review topic.
+
+For each candidate issue, return:
+
+- Requirement or constraint basis: Where the expected behavior comes from, rather than merely claiming one implementation is "better."
+- Concrete evidence: Trigger conditions, actual versus expected results, impact, and code locations. Distinguish static reasoning from actual execution results.
+- Relationship to this PR: Apply the responsibility categories above. Identify which change introduces the issue, amplifies its impact, or creates a necessary dependency. Check the baseline version to determine whether the issue already existed.
+- Recommended timing and rationale: Address before merge, recommend deferral, or seek confirmation. An issue's existence alone does not make it a merge blocker.
+- A suggested fix and verification method that satisfy current constraints, stating whether the proposal involves changes beyond the current goal.
+
+An empty list is acceptable when no issues are found; do not manufacture suggestions to meet a quota. Report any checks that could not be completed separately.
+
+The seven review dimensions are:
+
+**Dimension 1: Project Guideline Compliance**
+
+- Check that changes follow the project guidelines confirmed as applicable in Step 2
+- Use only provisions relevant to the current code and review task; instructions for writing code or other workflows do not necessarily apply during review
+- If no guidelines apply, mark this dimension as not applicable and continue with the others
+
+**Dimension 2: Multi-Depth Bug Scan**
+
+Read the full content of every changed file (not just the diff). Scan for bugs at multiple depths:
+- **Surface level**: Typos, wrong variable names, missing returns, copy-paste errors
+- **Logic level**: Trace through conditionals and loops with concrete example inputs
+- **Failure level**: For each operation, ask "what if this fails?" - null returns, exceptions, promise rejections
+- **Edge case level**: Empty inputs, boundary values, malformed data, single-item collections
+- **Cross-function level**: Follow call paths affected by the changes and read the callee implementations needed to verify behavior, including functions in unchanged files. Verify: (a) the caller correctly handles return values and error contracts; (b) `false`/`null` returned by async functions on failure is not silently ignored; (c) the caller does not assume that state set internally by the callee has already propagated when execution continues.
+
+**Implicit communication channels**: Look for cases where one piece of code signals a result and the receiving side ignores it. Ask: does this function return a value that conveys success/failure? Is it checked? Does this async operation set state that a caller then reads immediately (before awaiting)? Are there event emitters with no listeners, or promises created but not awaited?
+
+**Incomplete coverage of a known input space**: When code handles a set of variants (regex patterns, switch/if-else chains, union type branches, event type handlers, HTTP status ranges), first establish which inputs must be handled correctly based on contracts, call paths, and the runtime environment, then check coverage. Do not equate "inputs we can imagine" with "features that must be supported." Where the contract requires coverage, common gaps include a text-processing regex that handles single-quoted strings but not double-quoted strings; a status-code handler that covers 4xx but not 5xx; and a union type handler that handles two of three variants.
+
+Unsupported input may only require rejection according to the contract, not new support. Do not dismiss security issues merely because malicious input is "unsupported": check whether an attacker can reach the relevant path through actual entry points, cross a trust boundary, or violate necessary constraints.
+
+**Guard correctness for the actual type space**: When you see a conditional guard, ask whether it correctly excludes every case the author intends to exclude, given how the language actually works. Common wrong assumptions: `typeof x === 'object'` also passes for `null` and arrays; `!value` rejects `0` and `""` as well as `null`/`undefined`; `x == null` catches both `null` and `undefined` (which can be intentional or a bug depending on context).
+
+**Refactoring regressions**: When code is structurally reorganized (component split, function extracted, call site changed), verify that specific non-default values — props with explicit values, config options set to non-defaults, thresholds, timeouts, limits — that were present in the old version still appear in the new version, or their absence is clearly intentional. The structural change is easy to verify correct; the dropped detail is easy to miss.
+
+**Dimension 3: Historical Context Analysis**
+
+- Read git blame and history of modified code
+- Identify bugs in light of historical context
+- Check what patterns existed before and if changes break them
+
+**Dimension 4: Related Code Review**
+
+- Read related files that might be affected by changes
+- Check for patterns in sibling files that should be followed
+- Look for inconsistencies with existing code and verify whether they affect current behavior or violate applicable guidelines; implementation differences alone are not defects
+- Use related files to verify the impact of this PR, not as targets for incidental cleanup of old issues
+
+**Dimension 5: Code Comment Compliance**
+
+- Read code comments in modified files
+- Ensure changes comply with guidance in existing comments
+- Check TODOs, FIXMEs, and documentation comments. Existing TODOs/FIXMEs do not automatically become work required by this PR; establish their relationship to the current goal or behavior changes
+
+**Dimension 6: Failure Mode and Execution Scope Analysis**
+
+- For async operations: Is rejection/error handled? Could this cause unhandled promise rejection?
+- For external calls/APIs: What happens on timeout, network failure, or unexpected response?
+- For parsing code: What happens with malformed, truncated, or unexpected input?
+- For resource acquisition: Are resources properly released on error paths?
+- Ask: "If I were trying to break this code, what input would I use?"
+
+**Execution scope mismatch**: Ask "where does this code actually run?" for anything that looks like it might execute at a broader or earlier scope than intended:
+- Module-level code (outside functions/classes): does it instantiate workers, open connections, register globals, or make network requests? These fire for every importer unconditionally.
+- Code in component render bodies that should be inside `useMemo`/`useCallback` (recomputed every render).
+- Subscriptions or timers set up outside `useEffect` (no cleanup, run during SSR, etc.).
+- Constructors or class field initializers that perform I/O or expensive work that should be deferred to an explicit `init()` call.
+- Code that assumes it runs once but is placed where it can run multiple times (e.g. inside a loop or a callback that fires repeatedly).
+
+**Dimension 7: Test Coverage Gaps**
+
+Assess only behavior introduced or changed by this PR, necessary contracts, and regression risks. When reporting a test gap, identify the specific missing scenario and its risk or the applicable testing requirement. Do not demand coverage of historical branches merely because they are untested, and do not equate missing tests with proven runtime defects.
+
+- For new code paths: Is there a test that exercises this specific path?
+- For conditional branches: Are both/all branches tested?
+- For error handling code: Are error paths tested, not just happy paths?
+- For edge cases in the code: Is there a corresponding test case?
+- For parsing/regex: Are all input format variations tested?
+
+### Step 5: Recheck Responsibility, Confidence, and Timing
+
+The main agent consolidates candidates, merges findings with a common root cause, and checks the following for each one. Verification may be delegated to other agents, but the main agent must apply the same criteria in the final selection. Neither an earlier conclusion nor agreement among multiple agents is evidence by itself.
+
+1. **Validity**: Re-read the code and necessary context. Verify the requirement basis, reachable trigger conditions, actual consequences, and whether upstream guarantees or downstream handling already address the issue.
+2. **Responsibility of this PR**: Apply the responsibility categories using behavior or dependency evidence from base/head. An unrelated issue cannot become a formal finding for this PR even if it is completely real. If the relationship cannot be confirmed, mark it as pending confirmation.
+3. **Confidence**: Score the strength of evidence that the issue is valid (0–100). Do not mix severity, frequency, or merge-blocking status into this score.
+4. **Timing**: Decide independently whether action is required before merge. Violations of this PR's acceptance requirements, compatibility commitments, necessary security or data constraints, and regressions in key functionality generally require action first. Rare but severe issues cannot be deferred solely because of low frequency. A deferral recommendation must explain the limits of the impact, temporary restrictions or mitigations, and why the PR's necessary constraints remain satisfied. Explicitly state when risk acceptance by a responsible owner is required but has not yet been confirmed.
+5. **Fix boundaries**: The proposal must address the proven issue without adding unrelated refactoring, features, or general-purpose frameworks. Compare reusing existing guarantees, a local fix, and adjusting or narrowing the current implementation. If a larger change is truly necessary, explain why smaller options are insufficient; do not mechanically minimize changed lines.
+
+**Shared Confidence Rubric (provide verbatim when delegating):**
+
+- **0**: Contradicted by evidence, or does not withstand light scrutiny.
+- **25**: Speculative; key trigger conditions, expected behavior, or consequences lack evidence.
+- **50**: Some evidence exists, but a key premise that could change the conclusion remains unverified.
+- **75**: Requirements or contracts, reachable paths, and incorrect consequences have clear evidence. Major counterarguments have been checked, providing sufficient support that the issue is valid.
+- **100**: A complete, directly verifiable evidence chain exists, or the issue reproduces consistently under matching conditions. No key doubts about validity remain.
+
+High confidence does not mean the issue is severe, frequent, or the current PR's responsibility. For project guideline issues, recheck the specific provision and its scope. For test gaps, score the evidence that a concrete risk or testing requirement lacks coverage, not a hypothetical runtime failure.
+
+### Step 6: Filter by Responsibility and Confidence
+
+A formal finding must meet all of these conditions: expected behavior has a basis; the issue is introduced or amplified by this PR, or its resolution is a necessary dependency; trigger conditions and impact have evidence; confidence is >= 70; and no exclusion applies. Scope filtering takes precedence over scores. Do not retain out-of-scope issues because they score highly.
+
+- **Formal findings**: Distinguish "address before merge" from "recommend deferral (pending owner confirmation where necessary)," with reasons for each. Not every formal finding is a merge blocker.
+- **Open questions**: Keep only key uncertainties that affect the current judgment. Explain what evidence is missing, how to confirm it, and which conclusion it affects. Do not move every low-confidence guess here or demand code changes as though these were confirmed defects.
+- **Out-of-scope items**: Omit by default. Only when requested by the user or genuinely worth mentioning, place them in a separate "Out-of-Scope Notes (Not Required Fixes for This PR)" section. Do not mix them into formal findings, issue counts, or merge blockers. A serious unrelated pre-existing issue may warrant a risk note, but must not be attributed to this PR.
+
+If there are no formal findings, report that no issues meeting the reporting criteria were found within the completed review scope. Retain any review limitations or key open questions; do not conclude from this alone that the PR is safe to merge.
+
+### Step 7: Generate Report
+
+Use the following format. Start with a brief account of the confirmed goals, non-goals, and review scope. List only checks actually completed, and mark project guideline checks as not applicable when no guidelines apply. Both report variants should include "Open Questions," "Out-of-Scope Notes (Not Required Fixes for This PR)," and "Review Limitations" as needed; omit sections with no content:
+
+---
+
+## Code Review
+
+**Branch:** `{branch}` -> `{base}`
+**Files Changed:** {count} files (+{added}/-{removed} lines)
+
+### Formal Findings for This PR
+
+{Include only issues that pass every filter in Step 6:}
+
+**{N}. {Brief description}** (Confidence: {score})
+
+- **Location:** `{file}:{line_start}-{line_end}`; prefer the change that causes the issue, adding evidence locations in unchanged code where needed
+- **Requirement or Constraint Basis:** {References to requirements, contracts, or project guideline files and specific provisions}
+- **Relationship to This PR:** {Responsibility category; which change causes what behavior difference, or creates which necessary dependency}
+- **Details and Impact:** {Trigger conditions, actual versus expected results, and impact scope; distinguish static reasoning from actual verification}
+- **Timing:** {Address before merge / Recommend deferral; rationale, deferral conditions, and matters requiring owner confirmation}
+
+```{language}
+{Relevant code snippet}
+```
+
+**Suggested Fix:** {A fix that satisfies current constraints, its boundaries, and rationale; justify any larger changes}
+
+```{language}
+{Provide a fix example when useful; do not present one implementation as the only acceptable option}
+```
+
+**Verification:** {Specific behavior or test scenarios to verify; explicitly mark verification that has not been performed}
+
+After the individual findings, summarize the counts requiring action before merge and those recommended for deferral. List open questions and out-of-scope notes separately, without counting them as defects.
+
+---
+
+If there are no formal findings, use this format:
+
+---
+
+## Code Review
+
+**Branch:** `{branch}` -> `{base}`
+**Files Changed:** {count} files
+
+No issues within this PR's responsibility met the reporting criteria in the completed review scope. This does not replace CI or establish that key open questions have been resolved. Checks completed (retain only those actually performed):
+
+- Project guideline compliance (mark as not applicable if no guidelines apply)
+- Logic bugs and edge cases
+- Failure modes (error handling, async rejections)
+- Test coverage gaps
+- Changes inconsistent with historical context
+- Consistency with related code
+- Code comment compliance
+
+**Review Limitations:** {Incomplete checks, reasons, and their impact on the conclusion; omit if all checks were completed}
+
+---
+
+## False Positives to Ignore
+
+These should not enter the formal findings list (also provide this list to delegated reviewers):
+
+- Unrelated pre-existing issues: this PR neither introduces them, makes them reachable, nor amplifies their impact, and does not depend on their resolution
+- Something that looks like a bug but isn't
+- Issues linters/typecheckers/compilers catch (formatting, types, imports)
+- General code quality issues unless explicitly required by applicable project guidelines
+- Issues covered by project guidelines but suppressed by lint ignore comments
+- Intentional functionality changes that satisfy confirmed goals and necessary constraints; intent does not exempt changes from compatibility, security, or data constraints
+- Issues noticed while reading related code without a proven causal relationship or necessary dependency to this PR
+- New feature demands beyond the confirmed support scope, unrelated refactoring, or generalization suggestions
+- Pure style nitpicks unrelated to correctness
+
+## Candidates That Deserve Close Examination
+
+Do not skip these cases because they seem minor. They must still meet responsibility, evidence, and confidence requirements; do not report them without passing Step 6:
+
+- Missing error handling for async operations (unhandled promise rejections can crash Node.js)
+- Missing edge case handling in parsing/validation code
+- Incorrect capture group usage in regex
+- Test coverage gaps for new code paths
+- Potential null/undefined access without guards
+- Resource leaks on error paths
+
+## Scope Judgment Examples
+
+| Scenario | Treatment |
+| --- | --- |
+| This PR promises only JSON support; a suggestion asks for YAML support | An out-of-scope requirement; do not report it as a defect or demand its implementation. Reassess if an existing contract promises YAML |
+| A new caller passes `null`, causing an unchanged function to crash | If the path is reachable and violates a contract, this is the PR's responsibility; point to the new call and cite evidence from the existing function |
+| Reading a neighboring module reveals an old resource leak; this PR does not change its reachability or impact and does not depend on fixing it | Exclude from formal findings; add a separate out-of-scope risk note only if warranted |
+| A new feature depends on an existing parser that cannot handle valid input promised by this PR | Include once the necessary dependency is proven; compare fixing the parser with adjusting the current implementation, without demanding fixes for every old parser issue |
+| An internal function lacks duplicate validation, but all reachable entry points already provide reliable guarantees | Missing local validation alone is not a defect; reassess if a bypass or state change invalidates the guarantee |
+| A new critical branch lacks tests, while the module also has many historically untested branches | Explain the concrete risk or testing requirement for the new scenario; do not demand coverage of all historical branches |
+| An out-of-scope format can reach a public entry point and trigger an authorization violation or data corruption introduced by this PR | Do not dismiss the security risk because the format is unsupported; verify the entry point and impact. A fix may reject the input safely rather than support the format |
+
+## Notes
+
+- Do not check build results or attempt to build/typecheck - assume CI handles this
+- Use git commands to examine changes, not GitHub API
+- Make a todo list first; use a text checklist if no task-management tool is available
+- Cite and link each issue; when relying on project guidelines, cite the relevant file and specific provision
+- Focus on actionable issues that genuinely improve code quality
+- For complex logic (regex, parsers, state machines): DO perform deep semantic analysis
+- When uncertain about error handling or edge cases, collect the concern as a candidate and verify it first. Apply responsibility and evidence filters to the final report; do not expand the author's responsibility in the name of accepting false positives
+- By default, this skill delivers only review analysis and recommendations. Code changes, commits, posting comments, or creating issues require separate authorization
+- Reference: [Google's Code Review Guidelines](https://google.github.io/eng-practices/review/reviewer/looking-for.html)
+
+## Git Commands Reference
+
+```bash
+# Get current branch
+git branch --show-current
+
+# Get base branch
+git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main"
+
+# Get diff against base
+git diff origin/main...HEAD
+
+# Get changed files
+git diff --name-only origin/main...HEAD
+
+# Get diff stats
+git diff --stat origin/main...HEAD
+
+# Get commit log for branch
+git log --oneline $(git merge-base HEAD origin/main)..HEAD
+
+# Get git blame for a file
+git blame {file}
+
+# Get history for a file
+git log --oneline -10 -- {file}
+```
+
+## Invocation Examples
+
+This skill activates for:
+
+- "Review my changes"
+- "Code review before PR"
+- "Check my branch for issues"
+- "Review this before I open a PR"
+- "Pre-PR review"
