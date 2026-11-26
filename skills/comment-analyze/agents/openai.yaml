@@ -1,0 +1,3 @@
+interface:
+  display_name: "Comment Analyze"
+  short_description: "分析 PR 评论是否合理，解释相关实现，并给出处理时机和修复建议"
