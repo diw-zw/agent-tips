@@ -1,0 +1,3 @@
+interface:
+  display_name: "Create Loop Skill"
+  short_description: "Gather requirements, define the workflow, and generate a loop skill from a general template"

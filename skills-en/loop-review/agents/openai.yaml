@@ -1,0 +1,3 @@
+interface:
+  display_name: "Loop Review"
+  short_description: "Review, analyze comments, fix and validate in a loop, committing each round until no fixes remain"

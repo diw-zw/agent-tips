@@ -1,0 +1,3 @@
+interface:
+  display_name: "Create Loop Skill"
+  short_description: "询问必要需求，明确循环流程，并参考通用模板生成 loop skill"
