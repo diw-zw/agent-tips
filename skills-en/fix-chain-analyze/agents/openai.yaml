@@ -1,0 +1,3 @@
+interface:
+  display_name: "Fix Chain Analyze"
+  short_description: "Trace PR fix chains, assess complexity and simplification costs, and recommend trade-offs against goals"

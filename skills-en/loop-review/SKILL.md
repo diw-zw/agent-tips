@@ -1,98 +1,119 @@
 ---
 name: loop-review
-description: Repeatedly invokes cc-review to review code and comment-analyze to assess review comments, then applies the recommended fixes, validates them, and creates a commit for each round until no fixes remain within the current scope. Use when the user requests iterative review and repair, ongoing changes based on review comments, or another review after fixes. Not for review-only or comment-analysis-only requests.
+description: Repeatedly invokes cc-review, comment-analyze, and fix-chain-analyze to assess code issues and fix chains, apply and validate changes, and commit each round. Combines analysis and trade-offs in a table, then condenses the record for the next round until no actionable items remain. Use when the user requests iterative review and repair, ongoing changes based on review comments, or another review after fixes. Not for review-only or comment-analysis-only requests.
 ---
 
 # Loop Review
 
 ## Overall Workflow
 
-1. **Before the loop**: Confirm the task scope, comparison baseline, and initial code state; prepare dependencies and issue records.
-2. **Loop**: `cc-review → comment-analyze → decide whether to stop → fix and validate → commit → next round`.
-3. **After the loop**: Check that the final code matches the latest review results, then summarize changes, validation, and remaining items.
+1. **Before the loop**: Confirm goals, the comparison baseline, and initial code state; prepare dependencies and records.
+2. **Loop**: `cc-review → comment-analyze → fix-chain-analyze → consolidate the analysis table and decide → fix and validate → commit → condense the cumulative summary → next round`. When completion conditions are met, skip changes and committing, then condense the summary and deliver.
+3. **After the loop**: Check that the final code matches the analysis results, then summarize changes, trade-offs, and remaining items.
 
-Code review and comment analysis follow the judgment criteria of their respective dependency Skills. This Skill turns analysis results into actions and controls the loop.
+The three Skills retain their own judgment criteria. This Skill consolidates decisions, applies changes, and passes records between rounds.
 
 ## Before the Loop
 
-1. **Define the task.** Confirm the goal, acceptance requirements, review scope, and applicable project guidelines. By default, cover all changes on the current branch; follow any file or feature scope specified by the user.
+1. **Define the task.** Confirm goals, acceptance requirements, review scope, and project guidelines. By default, cover all changes on the current branch; follow any scope specified by the user. Preserve original goals and necessary constraints separately rather than rewriting them with the summary. Record confirmed requirement changes separately.
 2. **Fix the comparison baseline.** Confirm the actual base branch and record the initial commit SHAs for base, HEAD, and merge-base. Review against the same merge-base throughout the loop, rather than replacing the baseline with the previous round's fixes.
 3. **Record the initial state.** Inspect staged, unstaged, and untracked content, distinguishing the user's existing changes from subsequent fixes. The current working tree is the version to deliver. If there are no changes within scope, proceed directly to the post-loop steps and report "No changes to review."
-4. **Prepare execution.** Confirm that both dependency Skills are available, identify the project's validation and commit conventions, and check whether the user has specified a round or time budget. Keep conversation records of issue sources, root causes, analysis conclusions, fixes and validation results, each round's commit SHA, and re-review status for reuse across rounds.
+4. **Prepare execution.** Confirm that all three dependency Skills are available, along with validation and commit conventions and any round or time budget. Keep each round's analysis table and a cumulative summary in the conversation. Start the first round with existing review, fix, and trade-off records, or an empty table if none exist.
 
 ## Loop
 
 ### Stop Conditions
 
-Evaluate **successful completion** after the current round's review and comment analysis. All of the following must hold:
+Evaluate **successful completion** after consolidating this round's review, comment analysis, and fix-chain analysis. All of the following must hold:
 
-- The review covers all current changes, including the latest fixes, and the deliverable content has not changed since that review.
-- All comments from this round and previously unresolved items have been analyzed. No fixes remain, and no open questions or missing critical checks affect the conclusion.
-- Required validation for the applied fixes has passed, and each round's changes have been committed. Any validation deemed inapplicable has a clear justification.
+- The review and fix-chain analysis cover all current changes, including the latest changes, and the deliverable content has not changed since.
+- This round's items and previously unresolved items have been addressed. No fixes, adopted simplifications, or re-reviews remain pending, and no open questions or missing critical checks affect the conclusion.
+- Required validation for the applied changes has passed, and each round's changes have been committed. Any validation deemed inapplicable has a clear justification.
 
-The goal is "no fixes remain after analysis," not a raw comment count of zero. Retain conclusions for comments that require no changes. Deferred items must meet the conditions identified by the analysis and have any required risk acceptance confirmed.
+The goal is "no items still require action," not zero comments or an inability to find simpler code. Record reasons for retaining an approach. Deferred items must meet their conditions and have any required risk acceptance confirmed.
 
-**Stop without completion** when execution cannot continue, for example because a dependency or required validation is unavailable, key requirements or permissions need confirmation, or a fix requires expanding the scope. Also stop and explain the obstacle when repeated attempts to fix the same issue make no progress and no new actionable approach is available.
+**Stop without completion** when execution cannot continue, for example because a dependency or required validation is unavailable, a key trade-off needs confirmation, or a change requires expanding the scope. Also stop and explain the obstacle if repeated changes to the same issue make no progress, or the same trade-off keeps reversing without new grounds.
 
-By default, continue until a stop condition is met. If the user asks to stop or the budget is exhausted, deliver the progress made so far. One review and its analysis, optional fixes, validation, and commit count as one round. Re-review after the final fix commit counts as the next round; explicitly state if it has not been completed.
+By default, continue until completion conditions are met. If the user asks to stop or the budget is exhausted, deliver the progress made so far. A round includes review and both analyses, optional changes and a commit, and end-of-round condensation. Re-review after the final change commit counts as the next round; explicitly state if it has not been completed.
 
 ### Steps in Each Round
 
 #### 1. Invoke the cc-review Skill
 
-Prepare and provide the fixed baseline, task context, this round's HEAD, the complete net changes, and historical issue records:
+Provide the fixed goals and constraints, comparison baseline, this round's HEAD, complete net changes, and the previous round's cumulative summary:
 
 - Use `git diff <fixed merge-base SHA> HEAD` to obtain cumulative committed changes, including fixes from earlier rounds. Each round's commit updates only the HEAD under review; the comparison baseline remains unchanged.
 - If initial uncommitted content remains within scope, use `git diff <fixed merge-base SHA>` to include the working tree's net changes, and use `git ls-files --others --exclude-standard` to identify untracked files that need to be read.
 
-Request a review of the full current change set, not just the previous round's commit. Retain the complete report and any review limitations.
+Request a review of the full current change set, not just the previous round's commit. Provide the goals, constraints, and trade-offs in the summary to the agents participating in the review. Retain the complete report and any review limitations.
 
 `cc-review` uses committed diffs by default. When including uncommitted content, verify the actual coverage. If the execution method cannot cover that content, first confirm how it should be committed; a report on the committed version cannot replace a complete re-review.
 
 #### 2. Invoke the comment-analyze Skill
 
-Provide `comment-analyze` with this round's complete review report and previously unresolved items, along with the corresponding version, task context, relevant code, and evidence of existing fixes. Treat findings in a local report as comment input, identifying their sources by round and code location. If there is no actual PR, mark platform-specific information as not applicable.
+Provide the fixed goals and constraints, this round's complete review report, the previous cumulative summary, the corresponding version, and fix evidence. Identify local findings by round and code location. If there is no actual PR, mark platform-specific information as not applicable.
 
-Choose the next action based on the analysis:
+Link issues by root cause, recheck previously unresolved items, and determine whether new comments merely repeat already accepted costs. An issue is not resolved merely because it is no longer mentioned. Comment analysis may be skipped when both this round's comments and previously unresolved items are empty, but still proceed to fix-chain analysis.
 
-| Analysis Recommendation | Action |
-| --- | --- |
-| A fix is needed now | Add the recommended approach and validation method to this round's fix list |
-| No change is needed, or deferral conditions have been met | Retain the rationale and remaining items; do not add the item to this round's fix list |
-| Verify, clarify, or make a trade-off first | Perform available local checks, then update the analysis; treat decisions still requiring the user as reasons to stop |
+#### 3. Invoke fix-chain-analyze, Consolidate the Analysis Table, and Decide
 
-Link issues across rounds by root cause and recheck previously unresolved items. An issue is not resolved merely because it is no longer mentioned. Analyze unresolved items even when there are no new comments in this round; skip comment analysis only when both sets are empty.
+Provide the fixed goals and constraints, baseline and complete current changes, fix history, previous cumulative summary, and this round's comment analysis and candidate fixes. Use changes already made to reconstruct chains; unexecuted suggestions are only candidate approaches. State limitations when history is insufficient.
 
-Check the stop conditions now. If they are met, proceed to the post-loop steps; otherwise, apply fixes. If only items needing verification remain, verify them first and reassess. Stop if execution cannot continue.
+Each round, combine comment and fix-chain analysis in one table, with one row per issue or fix chain. Reuse stable IDs and preserve sources. Mark either analysis as not applicable when it has no corresponding content.
 
-#### 3. Fix and Validate
+| ID and source | Issue or fix chain | comment-analyze conclusion | fix-chain-analyze conclusion | Final decision and applicable premises | Status and evidence |
+| --- | --- | --- | --- | --- | --- |
+| Stable ID, round, original comment or chain reference | Original issue and subsequent change relationships | Validity, responsibility, timing, and approach | Complexity impact, simplification recommendation, and costs | Adopted approach, accepted costs, necessary constraints, and confirmation status | Pending action / Awaiting re-review / Resolved / Retained / Deferred / Pending confirmation; commit and validation references |
 
-- Combine fixes with the same root cause and apply the approaches recommended by the analysis in dependency order. If new facts emerge, approaches conflict, or a substantial adjustment is needed, return to comment analysis and update the conclusions.
-- Run tests relevant to the fixes, add regression cases when needed, and run applicable lint checks, type checks, or builds. These checks belong to the repair stage.
+The main agent makes the final decision based on goals and evidence, rather than letting report order override conclusions:
+
+- Add necessary fixes and worthwhile in-scope simplifications that preserve required capabilities to this round's change list and validation plan.
+- Record reasons for retaining or conditionally deferring items. A recommendation is not an adopted decision; obtain necessary confirmation for reduced goals or risk acceptance.
+- Perform available checks for conflicts or unverified items, then ask the relevant Skill to update its assessment. Treat unresolved decisions as reasons to stop.
+
+Accepted costs do not automatically become fix tasks again while their premises still hold. New evidence, changed premises, or a prior decision that violates necessary constraints can justify reconsideration, but record the grounds in the table. Prior decisions do not exempt defects.
+
+After rechecking historical statuses, evaluate the stop conditions. If met, skip to step 6 to condense the summary and deliver; otherwise, apply the final decisions. If execution cannot continue, still complete the handoff records in step 6.
+
+#### 4. Fix and Validate
+
+- Apply fixes and simplifications in dependency order according to the table's final decisions. If new facts emerge, approaches conflict, or a substantial adjustment is needed, return to the relevant analysis and update the decisions in the table.
+- Run tests relevant to this round's changes, add regression cases when needed, and run applicable lint checks, type checks, or builds.
 - When validation fails, distinguish newly introduced issues from pre-existing failures and environment limitations. Analyze and fix newly introduced issues, and record how other failures affect the conclusion.
 
-#### 4. Commit This Round's Fixes and Continue
+#### 5. Commit This Round's Changes
 
-After validation passes, create a separate commit for this round's fixes:
+After validation passes, create a separate commit for this round's fixes and simplifications:
 
-- Stage and commit only this round's fixes and related tests. Inspect the staging area before committing; if existing changes cannot be separated from the fixes, confirm the commit scope first.
-- Follow project conventions for the commit message, including the round number and a summary of the fixes. Keep each round's commit separate rather than overwriting the previous one. Do not create an empty commit when there are no actual changes.
+- Stage and commit only this round's changes and related tests. Inspect the staging area before committing; if existing changes cannot be separated from this round's changes, confirm the commit scope first.
+- Follow project conventions for the commit message, including the round number and a summary of the changes. Keep each round's commit separate rather than overwriting the previous one. Do not create an empty commit when there are no actual changes.
 - If committing fails, address the cause and retry. If it cannot be completed, stop and identify the changes that remain uncommitted.
 
-Record the commit SHA, corresponding issues, and validation results, and mark committed fixes as "Awaiting re-review." Return to step 1 and review the cumulative changes at the new HEAD. An issue is resolved only after validation and a subsequent review confirm the fix.
+Update this round's table with the commit SHA, corresponding issues, and validation results, marking committed changes as "Awaiting re-review." An item is resolved only after validation and subsequent review and analysis confirm it.
+
+#### 6. Condense the Cumulative Summary and Hand Off to the Next Round
+
+At the end of each round, merge the previous cumulative summary with this round's table to produce a new cumulative summary. Preserve the full table for traceability, noting the analyzed version, end-of-round HEAD, and scope of uncommitted content.
+
+- Combine items with the same root cause and duplicates, retaining stable IDs, sources, and chain relationships.
+- Preserve unresolved items, pending confirmations, deferral conditions, and still-applicable adopted approaches, accepted costs, and premises. Do not discard relevant trade-offs merely because an issue is resolved.
+- Reduce details of resolved items that no longer affect later judgments to a conclusion and evidence reference. Retain necessary rejection reasons for superseded approaches.
+- Condensation must not change status or evidence strength. In particular, never turn "Awaiting re-review" or "Pending confirmation" into "Resolved."
+
+To continue, pass this summary to all three Skills in the next round and return to step 1 to review cumulative changes at the new HEAD. Revisit sources when original evidence is needed. On either successful completion or an early stop, still condense the record and retain incomplete checks before proceeding to the post-loop steps.
 
 ## After the Loop
 
-First check that the current code still matches the latest review. If the content has changed, another review is needed before declaring successful completion. If the baseline or task scope has changed, reconfirm the scope first.
+Before declaring successful completion, check that the current code still matches the latest review and analysis; recheck if the content has changed. If execution has stopped early, only record uncovered changes rather than resuming on your own. If the baseline or task scope has changed, reconfirm the scope first.
 
 Briefly state the following in the final response:
 
-- **Outcome**: No fixes remain within the current scope, no changes to review, or the reason for stopping.
+- **Outcome**: No actionable items remain within the current scope, no changes to review, or the reason for stopping.
 - **Scope and progress**: The comparison baseline, rounds actually completed, and whether the final re-review covers the latest changes.
-- **Changes and validation**: Resolved issues, key files, commit SHAs for each round, actual validation results, and any incomplete validation.
-- **Remaining items**: Important conclusions to leave unchanged or defer, unresolved issues, and decisions needed from the user.
+- **Changes and validation**: Fixes and simplifications, key files, commit SHAs for each round, actual validation results, and any incomplete validation.
+- **Cumulative summary**: Applicable trade-offs and accepted costs, reasons for retaining or deferring, unresolved items, and decisions needed from the user.
 
 ## Additional Notes
 
-- Keep the code unchanged during review and comment analysis. The main agent applies fixes.
+- Keep the code unchanged while the three Skills perform analysis. The main agent applies fixes and simplifications.
 - This Skill creates local commits for each round while preserving the user's existing changes. Pushing or posting PR comments requires an explicit user request.

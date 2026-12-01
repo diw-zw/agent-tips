@@ -1,0 +1,3 @@
+interface:
+  display_name: "Fix Chain Analyze"
+  short_description: "追踪 PR 修复链路，评估复杂度、简化代价与目标损失，给出取舍建议"
