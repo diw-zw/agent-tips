@@ -1,0 +1,3 @@
+interface:
+  display_name: "Repo Handbook"
+  short_description: "Create progressive repository handbooks covering architecture, core mechanisms, engineering practices, and source indexes"
