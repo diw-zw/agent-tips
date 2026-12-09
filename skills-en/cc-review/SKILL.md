@@ -31,6 +31,12 @@ Classify each candidate by its relationship to the PR, with evidence of behavior
 
 Whether a line was modified does not determine responsibility. A failure in unchanged code may be triggered by this PR; changing a function does not oblige the author to clean up all of its historical issues. Never skip the responsibility check because an issue is severe or has high confidence.
 
+### Proving and Weighing Compatibility Requirements
+
+"Preserve existing behavior" needs both proof and weighing, and compatibility may be suggested only when both steps pass. The three questions (who depends, commitment source, when it ends) prove only that the dependency is real; then compare the scale of impact, the cost of rejection, cheaper alternatives (data migration, downstream fixes, write-path correction), and where the cost lands (core validation or an isolatable boundary). Only three conclusions are possible: no compatibility, time-boxed compatibility, or permanent compatibility. Passing through objects split by timestamp, version, or source field is rejected by default.
+
+"There are downstream dependents" alone does not justify compatibility. The full criteria, the conditions for each conclusion, the forms rejected by default, and assessment examples are in the [Compatibility Gate](references/compatibility-gate.md): read it before proposing compatibility or defensive changes, before rechecking candidates that contain compatibility claims, and before filtering formal findings.
+
 ## Review Process
 
 Follow these steps precisely:
@@ -68,7 +74,7 @@ Confirm the actual base branch and record the commits for base, head, and merge-
 Prepare a shared scope statement for all review agents:
 
 - The current goal, acceptance requirements, and explicit non-goals, with sources. Do not invent product requirements.
-- Supported inputs, runtime environments, and callers, plus compatibility, security, and data constraints that must be preserved.
+- Supported inputs, runtime environments, and callers, plus committed compatibility contracts (with their source) and security and data constraints. List unclear sources as open questions rather than as constraints.
 - Relevant files, key call paths, behavior changes, and applicable project guidelines.
 - Confirmed facts, inferences, and assumptions awaiting confirmation. The current implementation or a lack of tests alone does not establish that behavior meets requirements.
 
@@ -76,7 +82,7 @@ If there is no PR description, use available materials rather than stopping. Whe
 
 ### Step 4: Review All Seven Dimensions
 
-Launch 7 parallel agents to independently review the changes. Give each agent the same base/head, scope statement, project guidelines, and this skill's rules for responsibility classification, scoring, exclusions, and fix boundaries. Each agent handles only its assigned dimension and must not expand the PR's goals to fit its review topic.
+Launch 7 parallel agents to independently review the changes. Give each agent the same base/head, scope statement, project guidelines, and this skill's rules for responsibility classification, scoring, exclusions, and fix boundaries; when compatibility or defensive claims are involved, also provide the [Compatibility Gate](references/compatibility-gate.md). Each agent handles only its assigned dimension and must not expand the PR's goals to fit its review topic.
 
 For each candidate issue, return:
 
@@ -85,6 +91,7 @@ For each candidate issue, return:
 - Relationship to this PR: Apply the responsibility categories above. Identify which change introduces the issue, amplifies its impact, or creates a necessary dependency. Check the baseline version to determine whether the issue already existed.
 - Recommended timing and rationale: Address before merge, recommend deferral, or seek confirmation. An issue's existence alone does not make it a merge blocker.
 - A suggested fix and verification method that satisfy current constraints, stating whether the proposal involves changes beyond the current goal.
+- Whether the suggestion introduces compatibility or defensive branches: if it retains old behavior or adds defensive checks, apply the [Compatibility Gate](references/compatibility-gate.md) and give the dependents, commitment source, exit condition, and conclusion (no compatibility / time-boxed / permanent), stating whether the cost lands on the core path or can be isolated at a boundary.
 
 An empty list is acceptable when no issues are found; do not manufacture suggestions to meet a quota. Report any checks that could not be completed separately.
 
@@ -102,7 +109,7 @@ Read the full content of every changed file (not just the diff). Scan for bugs a
 - **Surface level**: Typos, wrong variable names, missing returns, copy-paste errors
 - **Logic level**: Trace through conditionals and loops with concrete example inputs
 - **Failure level**: For each operation, ask "what if this fails?" - null returns, exceptions, promise rejections
-- **Edge case level**: Empty inputs, boundary values, malformed data, single-item collections
+- **Edge case level**: When a contract or the declared support scope requires coverage, check empty inputs, boundary values, malformed data, and single-item collections
 - **Cross-function level**: Follow call paths affected by the changes and read the callee implementations needed to verify behavior, including functions in unchanged files. Verify: (a) the caller correctly handles return values and error contracts; (b) `false`/`null` returned by async functions on failure is not silently ignored; (c) the caller does not assume that state set internally by the callee has already propagated when execution continues.
 
 **Implicit communication channels**: Look for cases where one piece of code signals a result and the receiving side ignores it. Ask: does this function return a value that conveys success/failure? Is it checked? Does this async operation set state that a caller then reads immediately (before awaiting)? Are there event emitters with no listeners, or promises created but not awaited?
@@ -112,6 +119,8 @@ Read the full content of every changed file (not just the diff). Scan for bugs a
 Unsupported input may only require rejection according to the contract, not new support. Do not dismiss security issues merely because malicious input is "unsupported": check whether an attacker can reach the relevant path through actual entry points, cross a trust boundary, or violate necessary constraints.
 
 **Guard correctness for the actual type space**: When you see a conditional guard, ask whether it correctly excludes every case the author intends to exclude, given how the language actually works. Common wrong assumptions: `typeof x === 'object'` also passes for `null` and arrays; `!value` rejects `0` and `""` as well as `null`/`undefined`; `x == null` catches both `null` and `undefined` (which can be intentional or a bug depending on context).
+
+This dimension checks whether existing conditions are written correctly and whether branches required by the contract are missing; it does not demand new guards because more inputs can be imagined. When adding validation, extending an input boundary, or retaining old behavior, apply the [Compatibility Gate](references/compatibility-gate.md); a missing guard is not a candidate by itself unless a contract requires covering that input.
 
 **Refactoring regressions**: When code is structurally reorganized (component split, function extracted, call site changed), verify that specific non-default values — props with explicit values, config options set to non-defaults, thresholds, timeouts, limits — that were present in the old version still appear in the new version, or their absence is clearly intentional. The structural change is easy to verify correct; the dropped detail is easy to miss.
 
@@ -166,8 +175,8 @@ The main agent consolidates candidates, merges findings with a common root cause
 1. **Validity**: Re-read the code and necessary context. Verify the requirement basis, reachable trigger conditions, actual consequences, and whether upstream guarantees or downstream handling already address the issue.
 2. **Responsibility of this PR**: Apply the responsibility categories using behavior or dependency evidence from base/head. An unrelated issue cannot become a formal finding for this PR even if it is completely real. If the relationship cannot be confirmed, mark it as pending confirmation.
 3. **Confidence**: Score the strength of evidence that the issue is valid (0–100). Do not mix severity, frequency, or merge-blocking status into this score.
-4. **Timing**: Decide independently whether action is required before merge. Violations of this PR's acceptance requirements, compatibility commitments, necessary security or data constraints, and regressions in key functionality generally require action first. Rare but severe issues cannot be deferred solely because of low frequency. A deferral recommendation must explain the limits of the impact, temporary restrictions or mitigations, and why the PR's necessary constraints remain satisfied. Explicitly state when risk acceptance by a responsible owner is required but has not yet been confirmed.
-5. **Fix boundaries**: The proposal must address the proven issue without adding unrelated refactoring, features, or general-purpose frameworks. Compare reusing existing guarantees, a local fix, and adjusting or narrowing the current implementation. If a larger change is truly necessary, explain why smaller options are insufficient; do not mechanically minimize changed lines.
+4. **Timing**: Decide independently whether action is required before merge. Violations of this PR's acceptance requirements, compatibility commitments (with their source), necessary security or data constraints, and regressions in key functionality generally require action first. Rare but severe issues cannot be deferred solely because of low frequency. A deferral recommendation must explain the limits of the impact, temporary restrictions or mitigations, and why the PR's necessary constraints remain satisfied. Explicitly state when risk acceptance by a responsible owner is required but has not yet been confirmed.
+5. **Fix boundaries**: The proposal must address the proven issue without adding unrelated refactoring, features, or general-purpose frameworks. Compare reusing existing guarantees, a local fix, and adjusting or narrowing the current implementation. If a larger change is truly necessary, explain why smaller options are insufficient; do not mechanically minimize changed lines. A proposal must not preserve a proven defective behavior in the name of "behavioral consistency"; when proposing a compatibility branch, dual path, or migration switch, it must first read and apply the [Compatibility Gate](references/compatibility-gate.md) and state the conclusion, where the cost lands, and the migration or removal conditions. "There are downstream dependents" alone does not justify compatibility.
 
 **Shared Confidence Rubric (provide verbatim when delegating):**
 
@@ -181,7 +190,7 @@ High confidence does not mean the issue is severe, frequent, or the current PR's
 
 ### Step 6: Filter by Responsibility and Confidence
 
-A formal finding must meet all of these conditions: expected behavior has a basis; the issue is introduced or amplified by this PR, or its resolution is a necessary dependency; trigger conditions and impact have evidence; confidence is >= 70; and no exclusion applies. Scope filtering takes precedence over scores. Do not retain out-of-scope issues because they score highly.
+A formal finding must meet all of these conditions: expected behavior has a basis; the issue is introduced or amplified by this PR, or its resolution is a necessary dependency; trigger conditions and impact have evidence; confidence is >= 70; and no exclusion applies. Scope filtering takes precedence over scores. Do not retain out-of-scope issues because they score highly. A candidate asking to preserve old behavior or add a pass-through branch must have a conclusion from the [Compatibility Gate](references/compatibility-gate.md); without one it is an unverified compatibility claim and does not become a formal finding.
 
 - **Formal findings**: Distinguish "address before merge" from "recommend deferral (pending owner confirmation where necessary)," with reasons for each. Not every formal finding is a merge blocker.
 - **Open questions**: Keep only key uncertainties that affect the current judgment. Explain what evidence is missing, how to confirm it, and which conclusion it affects. Do not move every low-confidence guess here or demand code changes as though these were confirmed defects.
@@ -222,6 +231,8 @@ Use the following format. Start with a brief account of the confirmed goals, non
 {Provide a fix example when useful; do not present one implementation as the only acceptable option}
 ```
 
+**Compatibility Trade-off:** {Conclusion (no compatibility / time-boxed / permanent) and its basis; scale of impact, cost of rejection, alternatives, and where the cost lands; time-boxed compatibility must state the migration method and removal condition; write "None" when no compatibility is involved}
+
 **Verification:** {Specific behavior or test scenarios to verify; explicitly mark verification that has not been performed}
 
 After the individual findings, summarize the counts requiring action before merge and those recommended for deferral. List open questions and out-of-scope notes separately, without counting them as defects.
@@ -260,7 +271,11 @@ These should not enter the formal findings list (also provide this list to deleg
 - Issues linters/typecheckers/compilers catch (formatting, types, imports)
 - General code quality issues unless explicitly required by applicable project guidelines
 - Issues covered by project guidelines but suppressed by lint ignore comments
-- Intentional functionality changes that satisfy confirmed goals and necessary constraints; intent does not exempt changes from compatibility, security, or data constraints
+- Intentional functionality changes that satisfy confirmed goals and necessary constraints; intent does not exempt changes from committed compatibility contracts, security, or data constraints
+- Compatibility demands for historical behavior with no demonstrable dependents: asking to preserve old behavior that conflicts with this change without naming a caller, contract, or data dependency
+- Defensive checks added for unreachable scenarios: the input cannot be reached from an external entry point or a supported caller, and no contract requires covering it
+- Compatibility options that fail the trade-off: the dependency is real, but the affected scale is small, rejection is cheap, or cheaper alternatives such as data migration or downstream fixes exist
+- Passing through objects split by timestamp, version, or source field: it binds validation to immutable data attributes and makes the branch permanent, and is rejected unless rejection causes irreversible loss
 - Issues noticed while reading related code without a proven causal relationship or necessary dependency to this PR
 - New feature demands beyond the confirmed support scope, unrelated refactoring, or generalization suggestions
 - Pure style nitpicks unrelated to correctness
@@ -273,7 +288,7 @@ Do not skip these cases because they seem minor. They must still meet responsibi
 - Missing edge case handling in parsing/validation code
 - Incorrect capture group usage in regex
 - Test coverage gaps for new code paths
-- Potential null/undefined access without guards
+- Potential null/undefined access without guards (only when the input can be reached from an external entry point or a supported caller; do not demand guards for unreachable scenarios)
 - Resource leaks on error paths
 
 ## Scope Judgment Examples
@@ -287,6 +302,9 @@ Do not skip these cases because they seem minor. They must still meet responsibi
 | An internal function lacks duplicate validation, but all reachable entry points already provide reliable guarantees | Missing local validation alone is not a defect; reassess if a bypass or state change invalidates the guarantee |
 | A new critical branch lacks tests, while the module also has many historically untested branches | Explain the concrete risk or testing requirement for the new scenario; do not demand coverage of all historical branches |
 | An out-of-scope format can reach a public entry point and trigger an authorization violation or data corruption introduced by this PR | Do not dismiss the security risk because the format is unsupported; verify the entry point and impact. A fix may reject the input safely rather than support the format |
+| A new validation rejects historical invalid inputs that were never blocked before; a finding asks to keep an allow-through branch for them | Prove and weigh first; when there is no dependency, the scale is small with cheap rejection, or data migration can resolve it, reject under the same rule |
+| Old behavior has downstream callers or published data depending on it | The dependency is real, but still compare scale, cost of rejection, and alternatives; a time-boxed conclusion must state the migration plan and removal condition |
+| Passing through objects split by timestamp or version (for example, only records before a given date) | High cost and almost impossible to exit; unless rejection causes irreversible loss, fix the data or downstream first instead of branching inside validation |
 
 ## Notes
 

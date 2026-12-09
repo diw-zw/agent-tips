@@ -24,7 +24,7 @@ When capabilities change, an objective-by-objective comparison may help:
 
 ## Open Questions and Limitations
 
-List goal ambiguities, missing history, and unperformed verification that affect the recommendation, along with specific trade-offs for the user to decide, such as whether to accept dropping cross-request caching.
+List goal ambiguities, missing history, and unperformed verification that affect the recommendation, along with specific trade-offs for the user to decide, such as whether to accept dropping cross-request caching. Also list compatibility demands without a commitment source here, stating who must confirm them and which basis is missing.
 
 ## Assessment Examples
 
@@ -48,3 +48,17 @@ If the actual PR's committed performance target requires cross-request reuse, th
 ### Multiple Fix Rounds Do Not Necessarily Mean Overengineering
 
 M1 fixes a resource leak, M2 adds cleanup on exception paths, and M3 adds regression tests. If the exception-path issue already existed, M1 did not introduce it; the three commits may simply complete the same necessary contract. Assess whether the final resource lifecycle is clear rather than recommending removal merely because M2 and M3 exist.
+
+### Keeping an Allow-Through Branch for Historical Invalid Data
+
+Assume a PR adds validation to an entry point that previously did not validate a class of invalid input, and a small amount of such historical data exists.
+
+- Q1: Missing validation lets invalid input reach downstream and cause handling errors.
+- M1: Add validation and reject that class of input uniformly.
+- Review comment: historical data should be allowed through and only new data blocked, to keep existing behavior consistent.
+
+Answer the three compatibility questions before judging such a comment: who depends on this historical data (a released contract, downstream consumers, or a migration plan)? Where is the commitment source (public protocol, documentation, project guidelines, or user requirements)? When will the allow-through branch be removed? When none of the three has an answer, the branch is a permanent path added for an unguaranteed scenario; count it as a current burden and recommend rejecting the input under one rule.
+
+Even when all three questions can be answered, approval does not follow automatically. Continue comparing: how much data is affected, whether rejection causes recoverable errors or irreversible loss, whether bulk data repair or fixing downstream is cheaper, and whether the branch sits in core validation or can be isolated at a boundary. A small amount of repairable, replayable historical data should be fixed first even when it has downstream dependents, rather than split by creation time inside validation: such a split binds validation to an immutable field and is almost impossible to exit.
+
+Consider time-boxed compatibility only when rejection causes irreversible loss and the problem cannot be eliminated by migration or downstream changes; it must state the migration method, the responsible owner, and a removal condition. Security and data-integrity constraints rest on independent grounds and are not relaxed by this conclusion.

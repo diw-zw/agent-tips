@@ -17,7 +17,7 @@ Prefer the PR, branch, review reports, and fix records supplied by the user. Ask
 
 - Record base, head, and merge-base SHAs and the history covered. Check the local version and whether uncommitted content is included. Record the pre-fix version when it can be identified.
 - Extract goals, non-goals, and confirmed requirement changes from the PR description, requirements, and acceptance criteria. Do not automatically treat added implementation details as requirements.
-- Identify use cases, compatibility, security and data constraints, and agreed performance and reliability targets that must be preserved. Flag missing requirements that affect trade-offs for confirmation.
+- Identify use cases, committed compatibility contracts (with their source), security and data constraints, and agreed performance and reliability targets that must be preserved. List unclear sources as open questions rather than as grounds for retention. Flag missing requirements that affect trade-offs for confirmation.
 
 ## 2. Reconstruct Fix Chains
 
@@ -52,7 +52,7 @@ Compare the current version against both the pre-fix version and the PR baseline
 
 Assess the dimensions that apply:
 
-- **APIs and compatibility**: Internal or external contract changes, caller adaptations, and data or configuration migrations.
+- **APIs and compatibility**: Internal or external contract changes, caller adaptations, and data or configuration migrations. Distinguish external contracts with a committed source and published data formats (a real burden) from internal implementation details and historical behavior that was never guaranteed (not a compatibility burden merely because it exists).
 - **Logic and structure**: Expansion across modules, changes in responsibilities, rewrites of core paths, and new abstractions or dependencies.
 - **State and operations**: Consistency, concurrency, and operational burdens introduced by mechanisms such as caching, synchronization, or retries.
 - **Goals and validation**: Whether added capabilities are necessary and whether regression testing and maintenance scope have grown substantially.
@@ -69,15 +69,17 @@ Rate by actual impact scope, behavior changes, and reversibility, not line count
 
 Separate past backtracking from current burdens: reverted changes explain the history but are not current costs, and shared mechanisms are not counted repeatedly.
 
+Compatibility and defensive branches count under the same standard: allow-through paths, dual implementations, or migration switches kept for unguaranteed historical behavior are added complexity in themselves; without a commitment source and an exit condition they are current burdens, not "necessary retention". A commitment source alone still does not make retention mandatory: also compare the affected scale, the cost of rejection, whether data migration or downstream changes can substitute, and whether the branch sits on a core path or can be isolated at a boundary.
+
 ## 4. Compare Simplification Options and Costs
 
 Return to the earliest point with a viable alternative, such as reconsidering M1 instead of continuing to patch M3. Use the current implementation as the comparison baseline. Consider local fixes, reuse of existing guarantees, replacement mechanisms, or reduced functionality; state when no credible alternative exists.
 
 Answer four questions for each option:
 
-- **What changes?** Identify the locations and mechanisms to retain or remove, and explain why Q1 would still be resolved. Preserve necessary behavior of later changes that serve independent responsibilities or other chains.
+- **What changes?** Identify the locations and mechanisms to retain or remove, and explain why Q1 would still be resolved. Preserve necessary behavior of later changes that serve independent responsibilities or other chains. When a compatibility branch is involved, state whether data migration, downstream fixes, or boundary isolation can replace branching on the core path.
 - **What are the benefits and costs?** Describe reduced long-term burdens, implementation and migration costs, regression risks, and trade-offs such as performance. Identify any costs shifted elsewhere; less code alone is not sufficient evidence of benefit.
-- **Are goals compromised?** Against acceptance requirements, mark capabilities as preserved, reduced, removed, or pending verification. Distinguish removing out-of-scope extensions from cutting committed capabilities. Sacrificing necessary security or data guarantees is not an equivalent simplification.
+- **Are goals compromised?** Against acceptance requirements, mark capabilities as preserved, reduced, removed, or pending verification. Distinguish removing out-of-scope extensions from cutting committed capabilities. Sacrificing necessary security or data guarantees is not an equivalent simplification. Compatibility counts as a goal loss only when a commitment source exists; unsupported "keep behavior consistent" requests are not goal losses, and removing them is not a capability cut. Even with a commitment source, compare the cost of retention against alternatives such as migration or downstream fixes rather than treating it as untouchable because "it is a contract".
 - **How is it verified?** Check that Q1 is resolved, Q2/Q3 do not regress, and original acceptance criteria still hold. Distinguish static reasoning, completed verification, and unverified assumptions.
 
 ## 5. Recommend a Trade-Off
