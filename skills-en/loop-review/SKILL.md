@@ -19,6 +19,7 @@ The three Skills retain their own judgment criteria. This Skill consolidates dec
 2. **Fix the comparison baseline.** Confirm the actual base branch and record the initial commit SHAs for base, HEAD, and merge-base. Review against the same merge-base throughout the loop, rather than replacing the baseline with the previous round's fixes.
 3. **Record the initial state.** Inspect staged, unstaged, and untracked content, distinguishing the user's existing changes from subsequent fixes. The current working tree is the version to deliver. If there are no changes within scope, proceed directly to the post-loop steps and report "No changes to review."
 4. **Prepare execution.** Confirm that all three dependency Skills are available, along with validation and commit conventions and any round or time budget. Keep each round's analysis table and a cumulative summary in the conversation. Start the first round with existing review, fix, and trade-off records, or an empty table if none exist.
+5. **Preserve scope and start a coverage record.** Carry forward the acceptance goal, required changes, behaviors to preserve, non-goals and sources from `cc-review`. For each critical behavior, identify an observable result that would disprove it. Prioritize paths sharing state or controlling each other's execution. A new fix or suggestion alone cannot expand scope.
 
 ## Loop
 
@@ -27,6 +28,7 @@ The three Skills retain their own judgment criteria. This Skill consolidates dec
 Evaluate **successful completion** after consolidating this round's review, comment analysis, and fix-chain analysis. All of the following must hold:
 
 - The review and fix-chain analysis cover all current changes, including the latest changes, and the deliverable content has not changed since.
+- The final version has undergone the counterexample search in step 1 and a historical regression check. Evidence applicable to this version covers critical behaviors, high-risk interactions and assumptions behind material fixes. A clean round, reviewer agreement or passing tests alone cannot establish coverage.
 - This round's items and previously unresolved items have been addressed. No fixes, adopted simplifications, or re-reviews remain pending, and no open questions or missing critical checks affect the conclusion.
 - Required validation for the applied changes has passed, and each round's changes have been committed. Any validation deemed inapplicable has a clear justification.
 
@@ -40,12 +42,17 @@ By default, continue until completion conditions are met. If the user asks to st
 
 #### 1. Invoke the cc-review Skill
 
-Provide the fixed goals and constraints, comparison baseline, this round's HEAD, complete net changes, and the previous round's cumulative summary:
+Establish the full net changes using the fixed goals, constraints, comparison baseline and current HEAD. Distribute prior summaries by role as described below.
 
 - Use `git diff <fixed merge-base SHA> HEAD` to obtain cumulative committed changes, including fixes from earlier rounds. Each round's commit updates only the HEAD under review; the comparison baseline remains unchanged.
 - If initial uncommitted content remains within scope, use `git diff <fixed merge-base SHA>` to include the working tree's net changes, and use `git ls-files --others --exclude-standard` to identify untracked files that need to be read.
 
-Request a review of the full current change set, not just the previous round's commit. Provide the goals, constraints, and trade-offs in the summary to the agents participating in the review. Retain the complete report and any review limitations.
+Each round, use `cc-review` on the full change set against the fixed baseline and reassess whether Dimension 8 applies. Retain the full report and limitations. Use the existing reviewer assignments for two complementary checks.
+
+- **Independent counterexample search.** Give at least one reviewer a fresh context to examine critical behavior from a real entry point. Supply original requirements, confirmed constraints, project guidance and complete changes. Withhold prior findings, fix rationales, resolution labels and other reviewers' conclusions until the initial assessment is recorded. If isolation is unavailable, trace counterexamples separately first and disclose the limitation without claiming independent review.
+- **Historical regression check.** The main agent or a regression reviewer uses the cumulative summary and original evidence to revisit open and resolved issues. For each material fix, choose a reachable scenario that challenges its premise and a nearby case that should keep working. For example, if a trigger disappears before retry, check both recovery and progress of unrelated operations.
+
+Combine evidence after the initial assessment. In later rounds prioritize coverage gaps and changed assumptions, and identify what new evidence the round added. Avoid repeating identical checks to meet a round count.
 
 `cc-review` uses committed diffs by default. When including uncommitted content, verify the actual coverage. If the execution method cannot cover that content, first confirm how it should be committed; a report on the committed version cannot replace a complete re-review.
 
@@ -65,15 +72,18 @@ Each round, combine comment and fix-chain analysis in one table, with one row pe
 | --- | --- | --- | --- | --- | --- |
 | Stable ID, round, original comment or chain reference | Original issue and subsequent change relationships | Validity, responsibility, timing, and approach | Complexity impact, simplification recommendation, and costs | Adopted approach, accepted costs, necessary constraints, and confirmation status | Pending action / Awaiting re-review / Resolved / Retained / Deferred / Pending confirmation; commit and validation references |
 
+Separately track coverage of critical behaviors, including those with no findings. A compact format is `behavior or interaction | scenario and expectation | version and evidence (static trace / execution) | result, gap and next step`. For stateful flows, follow the real call order to completion, a wait with a wake-up path, or a specific failure. Avoid exhaustive combinations.
+
 The main agent makes the final decision based on goals and evidence, rather than letting report order override conclusions:
 
+- Apply the responsibility, compatibility and remedy rules from `cc-review`. Compare earlier fixes and current proposals together against the original scope, checking conflicts and cumulative cost. Consider reverting or narrowing the causal change first. Keep independent follow-ups out of the current action list.
 - Add necessary fixes and worthwhile in-scope simplifications that preserve required capabilities to this round's change list and validation plan.
 - Record reasons for retaining or conditionally deferring items. A recommendation is not an adopted decision; obtain necessary confirmation for reduced goals or risk acceptance.
 - Perform available checks for conflicts or unverified items, then ask the relevant Skill to update its assessment. Treat unresolved decisions as reasons to stop.
 
 Accepted costs do not automatically become fix tasks again while their premises still hold. New evidence, changed premises, or a prior decision that violates necessary constraints can justify reconsideration, but record the grounds in the table. Prior decisions do not exempt defects.
 
-After rechecking historical statuses, evaluate the stop conditions. If met, skip to step 6 to condense the summary and deliver; otherwise, apply the final decisions. If execution cannot continue, still complete the handoff records in step 6.
+Evaluate the stop conditions against both issue history and coverage. On completion, proceed to step 6 and deliver. For adopted fixes, continue to step 4. If only critical evidence is missing, investigate the gap and reassess without editing code or creating an empty commit. If blocked, record the obstacle and impact and deliver an incomplete result through step 6.
 
 #### 4. Fix and Validate
 
@@ -99,8 +109,9 @@ At the end of each round, merge the previous cumulative summary with this round'
 - Preserve unresolved items, pending confirmations, deferral conditions, and still-applicable adopted approaches, accepted costs, and premises. Do not discard relevant trade-offs merely because an issue is resolved.
 - Reduce details of resolved items that no longer affect later judgments to a conclusion and evidence reference. Retain necessary rejection reasons for superseded approaches.
 - Condensation must not change status or evidence strength. In particular, never turn "Awaiting re-review" or "Pending confirmation" into "Resolved."
+- Preserve coverage evidence, applicable versions and unverified scenarios. Reopen affected conclusions when a change alters a path, assumption or test's ability to detect failure. Explain why any reused evidence remains applicable.
 
-To continue, pass this summary to all three Skills in the next round and return to step 1 to review cumulative changes at the new HEAD. Revisit sources when original evidence is needed. On either successful completion or an early stop, still condense the record and retain incomplete checks before proceeding to the post-loop steps.
+On continuation, return to step 1 and route the summary to historical regression review, comment analysis and fix-chain analysis. Consult original evidence as needed. Preserve incomplete checks on both completion and early stop before proceeding to post-loop steps.
 
 ## After the Loop
 
@@ -110,6 +121,7 @@ Briefly state the following in the final response:
 
 - **Outcome**: No actionable items remain within the current scope, no changes to review, or the reason for stopping.
 - **Scope and progress**: The comparison baseline, rounds actually completed, and whether the final re-review covers the latest changes.
+- **Coverage and limits**: Summarize critical scenarios checked on the final version, new evidence and remaining limitations. Distinguish noncritical validation limits from critical gaps that prevent completion.
 - **Changes and validation**: Fixes and simplifications, key files, commit SHAs for each round, actual validation results, and any incomplete validation.
 - **Cumulative summary**: Applicable trade-offs and accepted costs, reasons for retaining or deferring, unresolved items, and decisions needed from the user.
 
