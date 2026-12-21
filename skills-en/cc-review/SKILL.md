@@ -5,7 +5,7 @@ description: Pre-PR code review for branch changes. Use when the user wants to r
 
 # Code Review Skill
 
-Review code changes on a local branch before opening a PR. Use seven parallel agents to examine different dimensions, verify how each issue relates to the current changes, and then filter by confidence. No specific vendor or model is required.
+Review code changes on a local branch before opening a PR. Review seven core dimensions and activate an independent eighth dimension when state transitions or interactions affect correctness, verify how each issue relates to the current changes, and then filter by confidence. No specific vendor or model is required.
 
 **Philosophy**: Read broadly for context, but rigorously establish the current PR's responsibility. Explore error handling, edge cases, and failure modes thoroughly when gathering candidates. In the final report, include only evidence-backed issues that fall within the current PR's responsibility as formal findings. Do not turn potential improvements directly into work the author must complete.
 
@@ -78,24 +78,30 @@ Prepare a shared scope statement for all review agents:
 - Relevant files, key call paths, behavior changes, and applicable project guidelines.
 - Confirmed facts, inferences, and assumptions awaiting confirmation. The current implementation or a lack of tests alone does not establish that behavior meets requirements.
 
+Before delegation, the main agent states the acceptance goal in one sentence and lists what must change, what must stay stable, and explicit non-goals. Split shared paths by strategy or caller. Carry this scope across rounds. Record any revision and its new requirement or contract evidence. Incidental edits do not create new goals.
+
 If there is no PR description, use available materials rather than stopping. When requirements are unclear, continue checking issues supported by sufficient existing evidence. Ask the user about, or list as open questions, only ambiguities that materially affect the conclusion. Do not present speculation as a defect.
 
-### Step 4: Review All Seven Dimensions
+For each critical behavior in that scope, state the property that must hold, its source and the observable result that would disprove it. Share these with reviewers. Keep assumptions separate from confirmed requirements.
 
-Launch 7 parallel agents to independently review the changes. Give each agent the same base/head, scope statement, project guidelines, and this skill's rules for responsibility classification, scoring, exclusions, and fix boundaries; when compatibility or defensive claims are involved, also provide the [Compatibility Gate](references/compatibility-gate.md). Each agent handles only its assigned dimension and must not expand the PR's goals to fit its review topic.
+Enable Dimension 8 when the change can affect correctness across multiple executions, delayed observations, retries, recovery, or interacting mechanisms that share state or control each other's progress. Base this decision on affected behavior, not the mere presence of asynchronous or stateful code. Reassess if new evidence emerges.
+
+### Step 4: Review All Applicable Dimensions
+
+Assign one independent agent per applicable dimension, running them in parallel or in batches when concurrency is limited. Give each agent the same base/head, scope statement, project guidelines, and this skill's rules for responsibility classification, scoring, exclusions, and fix boundaries; when compatibility or defensive claims are involved, also provide the [Compatibility Gate](references/compatibility-gate.md). Each agent handles only its assigned dimension and must not expand the PR's goals to fit its review topic.
 
 For each candidate issue, return:
 
 - Requirement or constraint basis: Where the expected behavior comes from, rather than merely claiming one implementation is "better."
 - Concrete evidence: Trigger conditions, actual versus expected results, impact, and code locations. Distinguish static reasoning from actual execution results.
 - Relationship to this PR: Apply the responsibility categories above. Identify which change introduces the issue, amplifies its impact, or creates a necessary dependency. Check the baseline version to determine whether the issue already existed.
-- Recommended timing and rationale: Address before merge, recommend deferral, or seek confirmation. An issue's existence alone does not make it a merge blocker.
+- Provisional timing and rationale (blocker, recommended in this PR, defer or seek confirmation). The main agent decides final attribution and labels.
 - A suggested fix and verification method that satisfy current constraints, stating whether the proposal involves changes beyond the current goal.
 - Whether the suggestion introduces compatibility or defensive branches: if it retains old behavior or adds defensive checks, apply the [Compatibility Gate](references/compatibility-gate.md) and give the dependents, commitment source, exit condition, and conclusion (no compatibility / time-boxed / permanent), stating whether the cost lands on the core path or can be isolated at a boundary.
 
 An empty list is acceptable when no issues are found; do not manufacture suggestions to meet a quota. Report any checks that could not be completed separately.
 
-The seven review dimensions are:
+Review Dimensions 1–7 for every change. Include Dimension 8 when triggered in Step 3.
 
 **Dimension 1: Project Guideline Compliance**
 
@@ -119,6 +125,8 @@ Read the full content of every changed file (not just the diff). Scan for bugs a
 Unsupported input may only require rejection according to the contract, not new support. Do not dismiss security issues merely because malicious input is "unsupported": check whether an attacker can reach the relevant path through actual entry points, cross a trust boundary, or violate necessary constraints.
 
 **Guard correctness for the actual type space**: When you see a conditional guard, ask whether it correctly excludes every case the author intends to exclude, given how the language actually works. Common wrong assumptions: `typeof x === 'object'` also passes for `null` and arrays; `!value` rejects `0` and `""` as well as `null`/`undefined`; `x == null` catches both `null` and `undefined` (which can be intentional or a bug depending on context).
+
+For changed guards, filters and early returns, trace both a case that should be blocked and a nearby case that must proceed. Check whether the signal actually proves the business fact being inferred. For example, matching a revision may say nothing about whether a member is still desired.
 
 This dimension checks whether existing conditions are written correctly and whether branches required by the contract are missing; it does not demand new guards because more inputs can be imagined. When adding validation, extending an input boundary, or retaining old behavior, apply the [Compatibility Gate](references/compatibility-gate.md); a missing guard is not a candidate by itself unless a contract requires covering that input.
 
@@ -151,6 +159,8 @@ This dimension checks whether existing conditions are written correctly and whet
 - For resource acquisition: Are resources properly released on error paths?
 - Ask: "If I were trying to break this code, what input would I use?"
 
+For destructive or externally visible actions, check which prerequisites must be established before the first irreversible step. Trace partial success, rejection and lost acknowledgements where reachable. Compare persisted state, events and retry decisions with what actually happened. Distinguish an attempted operation, acceptance and observed completion.
+
 **Execution scope mismatch**: Ask "where does this code actually run?" for anything that looks like it might execute at a broader or earlier scope than intended:
 - Module-level code (outside functions/classes): does it instantiate workers, open connections, register globals, or make network requests? These fire for every importer unconditionally.
 - Code in component render bodies that should be inside `useMemo`/`useCallback` (recomputed every render).
@@ -168,12 +178,23 @@ Assess only behavior introduced or changed by this PR, necessary contracts, and 
 - For edge cases in the code: Is there a corresponding test case?
 - For parsing/regex: Are all input format variations tested?
 
+For critical regression tests, identify the behavior whose removal should make the assertion fail. Check whether another path, an unrealistic fixture, a mock or a skipped caller step could mask that failure. Use static reasoning or available validation evidence and state which. Recommend a focused negative control when needed. Do not claim a test was run without execution evidence.
+
+**Dimension 8: State Transition and Interaction Analysis (conditional)**
+
+- Start at the real entry point. Select high-risk paths where one operation changes another's inputs, eligibility, ordering or ability to progress. Prioritize shared objects and competing actions over exhaustive combinations.
+- Trace a representative sequence through subsequent executions until completion, a justified wait with a wake-up path, or a concrete failure. Distinguish observed, persisted, in-memory and external state where they can diverge.
+- Challenge a critical assumption between steps using a reachable change, such as partial success followed by a phase change or restart. Check both safety and progress. For example, if a retry relies on the triggering member remaining visible, check whether another cleanup path can remove it first.
+- Return the critical property, sequence, observed or inferred outcome and any unresolved evidence gap, even when no defect is found. Apply the same scope and evidence filters as other dimensions. Report material unverified paths as review limitations.
+
 ### Step 5: Recheck Responsibility, Confidence, and Timing
 
 The main agent consolidates candidates, merges findings with a common root cause, and checks the following for each one. Verification may be delegated to other agents, but the main agent must apply the same criteria in the final selection. Neither an earlier conclusion nor agreement among multiple agents is evidence by itself.
 
+After the dimension reviews, the main agent independently assesses each candidate before considering its suggested fix or priority.
+
 1. **Validity**: Re-read the code and necessary context. Verify the requirement basis, reachable trigger conditions, actual consequences, and whether upstream guarantees or downstream handling already address the issue.
-2. **Responsibility of this PR**: Apply the responsibility categories using behavior or dependency evidence from base/head. An unrelated issue cannot become a formal finding for this PR even if it is completely real. If the relationship cannot be confirmed, mark it as pending confirmation.
+2. **Responsibility.** Compare the same input and initial state at the merge base and HEAD. Record previous behavior → current behavior → incremental harm, in time order for state changes. For an existing defect, identify newly reachable paths, affected users or consequences. If exposure is unchanged, name the acceptance criterion that would fail without a fix. If neither applies, classify it as unrelated. Flag missing evidence as an open question. Separate the regression from the underlying historical defect.
 3. **Confidence**: Score the strength of evidence that the issue is valid (0–100). Do not mix severity, frequency, or merge-blocking status into this score.
 4. **Timing**: Decide independently whether action is required before merge. Violations of this PR's acceptance requirements, compatibility commitments (with their source), necessary security or data constraints, and regressions in key functionality generally require action first. Rare but severe issues cannot be deferred solely because of low frequency. A deferral recommendation must explain the limits of the impact, temporary restrictions or mitigations, and why the PR's necessary constraints remain satisfied. Explicitly state when risk acceptance by a responsible owner is required but has not yet been confirmed.
 5. **Fix boundaries**: The proposal must address the proven issue without adding unrelated refactoring, features, or general-purpose frameworks. Compare reusing existing guarantees, a local fix, and adjusting or narrowing the current implementation. If a larger change is truly necessary, explain why smaller options are insufficient; do not mechanically minimize changed lines. A proposal must not preserve a proven defective behavior in the name of "behavioral consistency"; when proposing a compatibility branch, dual path, or migration switch, it must first read and apply the [Compatibility Gate](references/compatibility-gate.md) and state the conclusion, where the cost lands, and the migration or removal conditions. "There are downstream dependents" alone does not justify compatibility.
@@ -188,13 +209,33 @@ The main agent consolidates candidates, merges findings with a common root cause
 
 High confidence does not mean the issue is severe, frequent, or the current PR's responsibility. For project guideline issues, recheck the specific provision and its scope. For test gaps, score the evidence that a concrete risk or testing requirement lacks coverage, not a hypothetical runtime failure.
 
-### Step 6: Filter by Responsibility and Confidence
+### Step 6: Filter Findings, Compare Options and Classify Comments
 
 A formal finding must meet all of these conditions: expected behavior has a basis; the issue is introduced or amplified by this PR, or its resolution is a necessary dependency; trigger conditions and impact have evidence; confidence is >= 70; and no exclusion applies. Scope filtering takes precedence over scores. Do not retain out-of-scope issues because they score highly. A candidate asking to preserve old behavior or add a pass-through branch must have a conclusion from the [Compatibility Gate](references/compatibility-gate.md); without one it is an unverified compatibility claim and does not become a formal finding.
 
-- **Formal findings**: Distinguish "address before merge" from "recommend deferral (pending owner confirmation where necessary)," with reasons for each. Not every formal finding is a merge blocker.
+- **Formal findings**: Decide timing and delivery separately. A required fix can ship as a prerequisite PR. State merge order and how to verify the blocker is cleared. Opening an issue alone does not clear a blocker.
 - **Open questions**: Keep only key uncertainties that affect the current judgment. Explain what evidence is missing, how to confirm it, and which conclusion it affects. Do not move every low-confidence guess here or demand code changes as though these were confirmed defects.
 - **Out-of-scope items**: Omit by default. Only when requested by the user or genuinely worth mentioning, place them in a separate "Out-of-Scope Notes (Not Required Fixes for This PR)" section. Do not mix them into formal findings, issue counts, or merge blockers. A serious unrelated pre-existing issue may warrant a risk note, but must not be attributed to this PR.
+
+#### Compare remedies
+
+Score only remedies within this PR’s responsibility. For each formal finding, first consider withdrawing or narrowing the change. Then consider a local fix, a prerequisite PR or a later issue. Score each viable option with a short rationale. One sufficient option is enough for simple cases. Confidence measures evidence only.
+
+| Score | Benefit given impact and exposure | Cost including tests, maintenance and regression risk |
+|---|---|---|
+| 1 | Small polish | Simple local edit |
+| 2 | Better diagnostics or maintenance | Single module and tests |
+| 3 | Reachable edge failure or missed test regression prevented | Coordinated logic and test changes |
+| 4 | Important function restored | Cross-module changes or persistent state |
+| 5 | Outage, data loss or core goal failure prevented | Architecture, public contract or long-term compatibility changes |
+
+Benefit minus cost ≥ 2 favors this PR. At 0–1, include only bounded local fixes. Below 0, prefer separate work. Scores guide the choice of remedy. When a critical regression, acceptance failure, security or data risk requires action before merge, narrow the change, fix it or wait for a prerequisite PR regardless of cost. A high score cannot bring unrelated work into scope.
+
+#### Final review before reporting
+
+- Give the smallest sufficient fix, behavior to preserve and a verifiable stopping condition. Choose one label per comment. **[Must]** blocks merge, **[Should]** recommends action in this PR, **[Nit]** suggests a small in-scope improvement, and **[Follow-up]** proposes non-blocking separate work. If deferral requires owner acceptance, keep the blocker until confirmed. Distinguish deferred findings attributable to this PR from unrelated historical defects. Only the latter go in out-of-scope notes.
+- A valuable independent risk may warrant a suggested comment such as “[Follow-up] This predates the PR. The change neither increases exposure nor depends on a fix. Please track … in a separate issue. This does not block the PR.” Give the concrete impact. Omit low-value observations. When authorized to post, preserve the classification and follow the repository’s language rules.
+- Each round, compare the combined proposals and earlier fixes with the original scope. Merge overlapping remedies. Check the cumulative state, dependencies, compatibility branches and test burden. If the combined work expands scope, reconsider narrowing the change and say what stays and what moves out.
 
 If there are no formal findings, report that no issues meeting the reporting criteria were found within the completed review scope. Retain any review limitations or key open questions; do not conclude from this alone that the PR is safe to merge.
 
@@ -213,13 +254,14 @@ Use the following format. Start with a brief account of the confirmed goals, non
 
 {Include only issues that pass every filter in Step 6:}
 
-**{N}. {Brief description}** (Confidence: {score})
+**{N}. [{Label}] {Brief description}** (Confidence: {score})
 
 - **Location:** `{file}:{line_start}-{line_end}`; prefer the change that causes the issue, adding evidence locations in unchanged code where needed
 - **Requirement or Constraint Basis:** {References to requirements, contracts, or project guideline files and specific provisions}
 - **Relationship to This PR:** {Responsibility category; which change causes what behavior difference, or creates which necessary dependency}
 - **Details and Impact:** {Trigger conditions, actual versus expected results, and impact scope; distinguish static reasoning from actual verification}
-- **Timing:** {Address before merge / Recommend deferral; rationale, deferral conditions, and matters requiring owner confirmation}
+- **Decision** {Blocking status, current PR / prerequisite PR / later issue, rationale and any required risk acceptance}
+- **Options** {Remedy, benefit B/5, cost C/5, difference and rationale. Include alternatives when material.}
 
 ```{language}
 {Relevant code snippet}
@@ -235,7 +277,7 @@ Use the following format. Start with a brief account of the confirmed goals, non
 
 **Verification:** {Specific behavior or test scenarios to verify; explicitly mark verification that has not been performed}
 
-After the individual findings, summarize the counts requiring action before merge and those recommended for deferral. List open questions and out-of-scope notes separately, without counting them as defects.
+Count blockers, recommendations for this PR and deferred findings separately. Summarize the combined fix boundary. Exclude open questions and unrelated notes from finding counts.
 
 ---
 
@@ -254,6 +296,7 @@ No issues within this PR's responsibility met the reporting criteria in the comp
 - Logic bugs and edge cases
 - Failure modes (error handling, async rejections)
 - Test coverage gaps
+- State transitions and interactions (only when performed, briefly name the sequence checked)
 - Changes inconsistent with historical context
 - Consistency with related code
 - Code comment compliance
@@ -295,6 +338,7 @@ Do not skip these cases because they seem minor. They must still meet responsibi
 
 | Scenario | Treatment |
 | --- | --- |
+| A dangling port reference was already possible. In-place updates now delete the only serving instance first, causing downtime. | [Must] Narrow the change to remove the new deletion path (outage prevention 5, single-module fix 2, difference +3) and verify the same input preserves the UID. Track general reference validation as a separate [Follow-up] across creation paths. |
 | This PR promises only JSON support; a suggestion asks for YAML support | An out-of-scope requirement; do not report it as a defect or demand its implementation. Reassess if an existing contract promises YAML |
 | A new caller passes `null`, causing an unchanged function to crash | If the path is reachable and violates a contract, this is the PR's responsibility; point to the new call and cite evidence from the existing function |
 | Reading a neighboring module reveals an old resource leak; this PR does not change its reachability or impact and does not depend on fixing it | Exclude from formal findings; add a separate out-of-scope risk note only if warranted |
