@@ -86,7 +86,7 @@ If there is no PR description, use available materials rather than stopping. Whe
 
 For each critical behavior in that scope, state the property that must hold, its source and the observable result that would disprove it. Share these with reviewers. Keep assumptions separate from confirmed requirements.
 
-Enable Dimension 8 when the change can affect correctness across multiple executions, delayed observations, retries, recovery, or interacting mechanisms that share state or control each other's progress. Base this decision on affected behavior, not the mere presence of asynchronous or stateful code. Reassess if new evidence emerges.
+Enable Dimension 8 when the change can affect correctness across multiple executions, delayed observations, retries, recovery, or interacting mechanisms that share state or control each other's progress. For example, an early return or longer backoff may cause callers to skip other work. Base this decision on affected behavior, not the mere presence of asynchronous or stateful code. Reassess if new evidence emerges.
 
 ### Step 4: Review All Applicable Dimensions
 
@@ -185,6 +185,9 @@ For critical regression tests, identify the behavior whose removal should make t
 **Dimension 8: State Transition and Interaction Analysis (conditional)**
 
 - Start at the real entry point. Select high-risk paths where one operation changes another's inputs, eligibility, ordering or ability to progress. Prioritize shared objects and competing actions over exhaustive combinations.
+- When a change to a condition, early return, backoff or retry could block other work, compare against the baseline to identify states that now wait or wait longer. Try reaching the same state through a different event. Trace return values into callers, break skipped functions down by responsibility and justify each operation that must wait.
+- Start one operation, then trigger and hold the wait. Before release, compare the baseline and current version for prohibited actions and timely progress of independent work. Check which condition the next retry encounters and whether an earlier deadline slips. Then release the wait and check recovery. For example, waiting for an old member to exit may prevent replacement creation while updates already underway on other members still need to finish.
+- For each affected critical operation, record “operation | should it wait and why | expected vs. observed or inferred outcome before release | evidence or gap”. Scheduling a retry or succeeding after release alone cannot establish progress during the wait.
 - Trace a representative sequence through subsequent executions until completion, a justified wait with a wake-up path, or a concrete failure. Distinguish observed, persisted, in-memory and external state where they can diverge.
 - Challenge a critical assumption between steps using a reachable change, such as partial success followed by a phase change or restart. Check both safety and progress. For example, if a retry relies on the triggering member remaining visible, check whether another cleanup path can remove it first.
 - Return the critical property, sequence, observed or inferred outcome and any unresolved evidence gap, even when no defect is found. Apply the same scope and evidence filters as other dimensions. Report material unverified paths as review limitations.

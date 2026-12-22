@@ -29,6 +29,7 @@ Evaluate **successful completion** after consolidating this round's review, comm
 
 - The review and fix-chain analysis cover all current changes, including the latest changes, and the deliverable content has not changed since.
 - The final version has undergone the counterexample search in step 1 and a historical regression check. Evidence applicable to this version covers critical behaviors, high-risk interactions and assumptions behind material fixes. A clean round, reviewer agreement or passing tests alone cannot establish coverage.
+- If the change could block other work, the Dimension 8 record from `cc-review` must justify each critical operation that should wait and show how independent work still progresses during the wait. A material gap in that evidence prevents successful completion.
 - This round's items and previously unresolved items have been addressed. No fixes, adopted simplifications, or re-reviews remain pending, and no open questions or missing critical checks affect the conclusion.
 - Required validation for the applied changes has passed, and each round's changes have been committed. Any validation deemed inapplicable has a clear justification.
 
@@ -47,10 +48,11 @@ Establish the full net changes using the fixed goals, constraints, comparison ba
 - Use `git diff <fixed merge-base SHA> HEAD` to obtain cumulative committed changes, including fixes from earlier rounds. Each round's commit updates only the HEAD under review; the comparison baseline remains unchanged.
 - If initial uncommitted content remains within scope, use `git diff <fixed merge-base SHA>` to include the working tree's net changes, and use `git ls-files --others --exclude-standard` to identify untracked files that need to be read.
 
-Each round, use `cc-review` on the full change set against the fixed baseline and reassess whether Dimension 8 applies. Retain the full report and limitations. Use the existing reviewer assignments for two complementary checks.
+Each round, use `cc-review` on the full change set against the fixed baseline and reassess whether Dimension 8 applies. Retain the full report and limitations. Use the existing reviewer assignments for the following checks.
 
 - **Independent counterexample search.** Give at least one reviewer a fresh context to examine critical behavior from a real entry point. Supply original requirements, confirmed constraints, project guidance and complete changes. Withhold prior findings, fix rationales, resolution labels and other reviewers' conclusions until the initial assessment is recorded. If isolation is unavailable, trace counterexamples separately first and disclose the limitation without claiming independent review.
 - **Historical regression check.** The main agent or a regression reviewer uses the cumulative summary and original evidence to revisit open and resolved issues. For each material fix, choose a reachable scenario that challenges its premise and a nearby case that should keep working. For example, if a trigger disappears before retry, check both recovery and progress of unrelated operations.
+- **Recheck the scope of waits.** Enable Dimension 8 when changed conditions, early returns or retries could block other operations. Include the per-operation results in the coverage record. Carry unverified reasons for waiting and evidence gaps across rounds. After a fix, recheck both the prohibited actions and the work that should continue.
 
 Combine evidence after the initial assessment. In later rounds prioritize coverage gaps and changed assumptions, and identify what new evidence the round added. Avoid repeating identical checks to meet a round count.
 
