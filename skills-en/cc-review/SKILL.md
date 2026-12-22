@@ -232,6 +232,12 @@ A formal finding must meet all of these conditions: expected behavior has a basi
 
 #### Compare remedies
 
+For comments proposing behavior changes or bug fixes, the lead agent weighs the trade-offs once per root cause after consolidation. One sentence suffices for simple cases.
+
+- **Likelihood and severity**. Explain how common the trigger is in actual use and cite the evidence. When frequency is unknown, describe the known conditions and state the uncertainty. Never infer production frequency from test reproducibility. For security issues, consider who can deliberately trigger the failure. Assess harm given existing safeguards, affected parties, duration and recovery effort.
+- **Benefits and costs**. Compare each remedy with leaving the behavior unchanged. Identify the harm avoided and residual risk. Separate one-time development and testing costs from recurring runtime and maintenance costs. Identify who pays, on which paths and how often. For example, an extra remote read on every reconciliation to avoid an occasional idempotent retry warrants checking latency and throttling under normal load.
+- **Effects on other scenarios**. If a remedy changes a shared path or wait condition or adds long-lived state, trace a scenario that should remain unaffected before and after the fix. Reject a remedy whose costs outweigh its benefits while preserving the finding's independent assessment. Retain current behavior and omit a low-value suggestion as [Drop] only when required constraints hold and no further risk acceptance is needed.
+
 Score only remedies within this PR’s responsibility. For each formal finding, first consider withdrawing or narrowing the change. Then consider a local fix, a prerequisite PR or a later issue. Score each viable option with a short rationale. One sufficient option is enough for simple cases. Confidence measures evidence only.
 
 | Score | Benefit given impact and exposure | Cost including tests, maintenance and regression risk |
@@ -274,6 +280,7 @@ Start with the validity of the goal, minimum deliverable and review limitations.
 - **Requirement or Constraint Basis:** {References to requirements, contracts, or project guideline files and specific provisions}
 - **Relationship to This PR:** {Responsibility category; which change causes what behavior difference, or creates which necessary dependency}
 - **Details and Impact:** {Trigger conditions, actual versus expected results, and impact scope; distinguish static reasoning from actual verification}
+- **Trade-offs** {For behavior changes or bug fixes, summarize likelihood, severity, actual benefit and major costs or side effects. May be folded into the impact and options rationale.}
 - **Decision** {Blocking status, current PR / prerequisite PR / later issue, rationale and any required risk acceptance}
 - **Options** {Remedy, benefit B/5, cost C/5, difference and rationale. Include alternatives when material.}
 
