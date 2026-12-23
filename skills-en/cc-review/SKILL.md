@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Pre-PR code review for branch changes. Use when the user wants to review changes before opening a PR, asks to check their current branch for issues, or requests a code review. Analyzes the diff against the base branch for code quality, bugs, security vulnerabilities, logic errors, and style/convention violations. Provides detailed analysis with file and line references and improvement suggestions.
+description: Review changes on the current branch against the base branch for a pre-PR check or independent code review. Assess defects, responsibility for changes and engineering trade-offs of fixes. Exclude standalone analysis of existing review comments and iterative review-and-fix workflows.
 ---
 
 # Code Review Skill
@@ -9,230 +9,181 @@ Review code changes on a local branch before opening a PR. Review seven core dim
 
 **Philosophy** — Search broadly, establish responsibility with evidence and validate the direction first. Aim for the smallest independently shippable behavior that satisfies acceptance and safety constraints. Architectural changes can land before independent fixes. Apply the same necessity test to existing changes and proposed fixes.
 
-## When to Use
-
-Activate when user:
-
-- Asks to review changes before opening a PR
-- Wants a code review of their current branch
-- Says things like "review my changes", "check my code", "ready for PR"
-
 ## Review Scope and Responsibility
 
-Reading may extend beyond the diff, but the scope of formal findings must not expand automatically just because more code was read. Judge separately whether an issue is valid, whether it is the current PR's responsibility, and whether it requires action before merge. A single score cannot replace these three judgments.
+Read beyond the diff as needed. Determine responsibility from behavior changes and necessary dependencies.
+Judge separately whether the issue is valid, whether this PR is responsible and whether it must be addressed before merge.
 
-Classify each candidate by its relationship to the PR, with evidence of behavior or dependencies before and after the change:
+Compare behavior before and after the change to classify each candidate.
 
-- **Introduced by this PR**: New or changed behavior violates confirmed requirements, contracts, or necessary constraints.
-- **Made reachable or amplified by this PR**: Explain how new call paths, inputs, retries, concurrency, or usage scope change the risk of an existing issue.
-- **Resolution required to achieve this PR's goal**: The issue already exists, but the confirmed goal cannot be achieved without addressing it. Prove the specific dependency; "improving things while we are here" is not sufficient. Also consider changing the current implementation to avoid that dependency.
-- **Unrelated pre-existing issue or out-of-scope requirement**: This PR neither introduces nor amplifies the issue, and does not depend on its resolution. Exclude it from formal findings.
-- **Pending confirmation**: Decisive requirement or causal evidence is missing. Do not treat it as a confirmed defect; list it as an open question only if it affects the current review's conclusion.
+- **Introduced by this PR** — New or changed behavior violates confirmed requirements, contracts or necessary constraints.
+- **Amplified by this PR** — The change makes an existing issue reachable or increases its likelihood, scope or severity.
+- **Necessary dependency** — The PR cannot achieve its goal without resolving an existing issue. Prove the dependency and consider whether changing the implementation could avoid it.
+- **Out of scope** — Exclude issues this PR neither introduces nor amplifies and whose resolution it does not require.
+- **Pending confirmation** — When requirements or causal evidence are insufficient, raise the question only if it affects the review conclusion.
 
-Whether a line was modified does not determine responsibility. A failure in unchanged code may be triggered by this PR; changing a function does not oblige the author to clean up all of its historical issues. Never skip the responsibility check because an issue is severe or has high confidence.
+Changed lines, severity and confidence cannot substitute for assessing responsibility.
 
 ### Proving and Weighing Compatibility Requirements
 
-"Preserve existing behavior" needs both proof and weighing, and compatibility may be suggested only when both steps pass. The three questions (who depends, commitment source, when it ends) prove only that the dependency is real; then compare the scale of impact, the cost of rejection, cheaper alternatives (data migration, downstream fixes, write-path correction), and where the cost lands (core validation or an isolatable boundary). Only three conclusions are possible: no compatibility, time-boxed compatibility, or permanent compatibility. Passing through objects split by timestamp, version, or source field is rejected by default.
+An existing dependency alone does not justify compatibility. Before recommending that a change preserve old behavior, relax validation or add a compatibility branch, use the [Compatibility Gate](references/compatibility-gate.md) to verify the dependency and weigh the scale of impact, cost of rejection, alternatives and long-term maintenance costs.
 
-"There are downstream dependents" alone does not justify compatibility. The full criteria, the conditions for each conclusion, the forms rejected by default, and assessment examples are in the [Compatibility Gate](references/compatibility-gate.md): read it before proposing compatibility or defensive changes, before rechecking candidates that contain compatibility claims, and before filtering formal findings.
+Exclude compatibility proposals from formal findings unless both the evidence and the trade-offs justify them.
 
 ## Review Process
 
 Follow these steps precisely:
 
-### Step 1: Eligibility Check
+### Step 1: Confirm the Review Scope
 
-Check if the branch is eligible for review:
+Follow the user's specified review scope. By default, review the current branch against the base branch, including uncommitted changes.
 
-- Is the branch the same as the base branch (nothing to review)?
-- Are there any uncommitted changes that should be committed first?
-- Are there any changes at all?
-
-If not eligible, explain why and stop.
+If there are no changes to review, explain why and stop.
 
 ### Step 2: Gather Applicable Project Guidelines
 
-Along with instructions already loaded in the current environment, find project guidelines that apply to the changed files:
+Find the project guidelines that apply to the changed files, including `AGENTS.md`, `CONTRIBUTING.md` and any coding or review conventions the project explicitly specifies.
 
-- Instruction files such as `AGENTS.md` at the repository root and along the directory path to each changed file, plus ancestor-directory rules that the environment explicitly declares applicable
-- Contribution guides, coding standards, and review conventions explicitly designated by the project, such as relevant sections of `CONTRIBUTING.md` or `README.md`
-- Project rule configurations supported by the current environment, applying their directory scope, file-matching criteria, and activation conditions
-
-Use rule files specific to other tools only when the current environment or project explicitly declares them applicable; do not require those files. Follow the environment's instruction precedence and rule scope, and do not combine unrelated rules.
-
-Record the guideline files and specific provisions actually used for subsequent checks and citations. If no project guidelines are found, continue reviewing correctness, security, and the other dimensions. Do not invent project conventions or treat missing guideline files as a defect.
+Apply only relevant rules. For each guideline violation, cite the specific file and provision. Do not treat personal preferences as project requirements. Use rules specific to other tools only when the project or current environment explicitly makes them applicable.
 
 ### Step 3: Validate the Goal and Define the Minimum Deliverable
 
-Confirm the actual base branch and record the commits for base, head, and merge-base. Replace `origin/main` consistently in the following commands with the actual base branch. Then examine the diff and commit history:
+Confirm the actual base branch and record the base, head and merge-base commits. Read the changes and commit history within the scope defined in Step 1. The default scope includes staged and unstaged changes as well as new untracked files.
 
-1. Run `git diff origin/main...HEAD`
-2. Run `git log --oneline $(git merge-base HEAD origin/main)..HEAD`
-3. Summarize behavior before and after the changes using the user's requirements, an existing PR description if available, related designs, API contracts, tests, and relevant implementation
+**Validate the goal**
 
-Check the goal before judging the solution. Who is affected, under what conditions, and what observable benefit would the fix provide? If an upstream defect or a misplaced responsibility were corrected, what need would remain? Compare leaving things as they are, fixing the cause directly and implementing the proposal. Explain where a smaller solution falls short. Distinguish shipped upstream guarantees from pending plans. A plan alone cannot establish redundancy. Open a direction discussion only when evidence challenges the need, architectural premise or feasibility. While a premise is unresolved, continue independent checks and defer recommendations that depend on it.
+Identify who is affected, under what conditions and what observable benefit the change provides. Compare leaving things unchanged, fixing the root cause and adopting the proposed solution. Would the need remain if an upstream defect or misplaced responsibility were corrected? Unshipped upstream plans alone cannot establish that the current work is unnecessary. If a smaller alternative falls short, explain which requirement it misses.
 
-Prepare a shared scope statement for all review agents:
+Question the direction only when evidence challenges the need, architectural assumptions or feasibility. While a premise remains unresolved, continue independent checks and defer recommendations that depend on it.
 
-- The current goal, acceptance requirements, and explicit non-goals, with sources. Do not invent product requirements.
-- Supported inputs, runtime environments, and callers, plus committed compatibility contracts (with their source) and security and data constraints. List unclear sources as open questions rather than as constraints.
-- Relevant files, key call paths, behavior changes, and applicable project guidelines.
-- Confirmed facts, inferences, and assumptions awaiting confirmation. The current implementation or a lack of tests alone does not establish that behavior meets requirements.
+**Define the minimum deliverable**
 
-Before delegation, the main agent states the acceptance goal in one sentence and lists what must change, what must stay stable, and explicit non-goals. Split shared paths by strategy or caller. Carry this scope across rounds. Record any revision and its new requirement or contract evidence. Incidental edits do not create new goals.
+The lead agent gives all reviewers the same scope statement covering the following points.
 
-If there is no PR description, use available materials rather than stopping. When requirements are unclear, continue checking issues supported by sufficient existing evidence. Ask the user about, or list as open questions, only ambiguities that materially affect the conclusion. Do not present speculation as a defect.
+- Acceptance goals and their basis, including what should change, what should stay the same and explicit non-goals.
+- Supported usage, compatibility commitments, security and data constraints, and their sources.
+- Key call paths, behavior changes and applicable project guidelines.
+- Required conditions for key behaviors and counterexamples that would disprove the assessment.
+- Confirmed facts, inferences and assumptions awaiting confirmation.
 
-For each critical behavior in that scope, state the property that must hold, its source and the observable result that would disprove it. Share these with reviewers. Keep assumptions separate from confirmed requirements.
+Do not invent product requirements. Neither existing behavior nor missing tests alone establish a requirement. Treat compatibility commitments without a known source as open questions, not constraints. If requirements are unclear, continue independent checks and raise only ambiguities that affect the conclusion.
 
-Enable Dimension 8 when the change can affect correctness across multiple executions, delayed observations, retries, recovery, or interacting mechanisms that share state or control each other's progress. For example, an early return or longer backoff may cause callers to skip other work. Base this decision on affected behavior, not the mere presence of asynchronous or stateful code. Reassess if new evidence emerges.
+Assess shared paths separately by policy or caller. In later rounds, revise the scope only when evidence about requirements or contracts changes, and record why. Do not treat incidental changes in the patch as new goals.
+
+**Decide whether to enable Dimension 8**
+
+Enable it when repeated execution, delayed observation, retries, recovery or shared state could affect correctness or the progress of other operations. Asynchronous or stateful code alone is insufficient. Reassess when new evidence emerges.
 
 ### Step 4: Review All Applicable Dimensions
 
-Assign one independent agent per applicable dimension, running them in parallel or in batches when concurrency is limited. Give each agent the same base/head, scope statement, project guidelines, and this skill's rules for responsibility classification, scoring, exclusions, and fix boundaries; when compatibility or defensive claims are involved, also provide the [Compatibility Gate](references/compatibility-gate.md). Each agent handles only its assigned dimension and must not expand the PR's goals to fit its review topic.
+Review Dimensions 1–7 every time. Enable Dimension 8 when the conditions in Step 3 apply.
 
-For each candidate issue, return:
+Assign one independent agent per applicable dimension. Run agents in parallel or in batches when concurrency is limited. Give all agents the same review baseline, scope statement, project guidelines, responsibility categories, scoring criteria, exclusion rules and limits on proposed fixes. Each agent focuses on its assigned dimension without expanding the PR's goals.
 
-- Requirement or constraint basis: Where the expected behavior comes from, rather than merely claiming one implementation is "better."
-- Concrete evidence: Trigger conditions, actual versus expected results, impact, and code locations. Distinguish static reasoning from actual execution results.
-- Relationship to this PR: Apply the responsibility categories above. Identify which change introduces the issue, amplifies its impact, or creates a necessary dependency. Check the baseline version to determine whether the issue already existed.
-- Provisional timing and evidence. Identify the acceptance check that would fail if the change were removed or the fix deferred. Flag removable branches even when they work correctly. The main agent decides scope and labels.
-- A suggested fix and verification method that satisfy current constraints, stating whether the proposal involves changes beyond the current goal.
-- Whether the suggestion introduces compatibility or defensive branches: if it retains old behavior or adds defensive checks, apply the [Compatibility Gate](references/compatibility-gate.md) and give the dependents, commitment source, exit condition, and conclusion (no compatibility / time-boxed / permanent), stating whether the cost lands on the core path or can be isolated at a boundary.
+For each candidate finding, provide the following evidence and recommendations.
 
-An empty list is acceptable when no issues are found; do not manufacture suggestions to meet a quota. Report any checks that could not be completed separately.
+- Expected behavior and its basis.
+- Trigger conditions, actual consequences, scope of impact and code location. Distinguish static reasoning from observed results.
+- The causal link to this change and a comparison with the baseline.
+- Which acceptance criteria would fail if the change were withdrawn or the fix deferred. Flag separable changes even when correctly implemented.
+- A viable fix and verification method, stating whether the fix goes beyond this PR's goals.
 
-Review Dimensions 1–7 for every change. Include Dimension 8 when triggered in Step 3.
+Return an empty list when there are no findings. Do not invent suggestions to meet a quota. Report incomplete checks separately.
+
+After consolidating findings with a common root cause, the lead agent reassesses responsibility, confidence, timing, compatibility and the engineering trade-offs of proposed fixes.
 
 **Dimension 1: Project Guideline Compliance**
 
-- Check that changes follow the project guidelines confirmed as applicable in Step 2
-- Use only provisions relevant to the current code and review task; instructions for writing code or other workflows do not necessarily apply during review
-- If no guidelines apply, mark this dimension as not applicable and continue with the others
+Check changes against the guidelines identified in Step 2. Do not report requirements limited to development or other workflows as code defects. If none apply, mark this dimension inapplicable and continue with the others.
 
 **Dimension 2: Multi-Depth Bug Scan**
 
-Read the full content of every changed file (not just the diff). Scan for bugs at multiple depths:
-- **Surface level**: Typos, wrong variable names, missing returns, copy-paste errors
-- **Logic level**: Trace through conditionals and loops with concrete example inputs
-- **Failure level**: For each operation, ask "what if this fails?" - null returns, exceptions, promise rejections
-- **Edge case level**: When a contract or the declared support scope requires coverage, check empty inputs, boundary values, malformed data, and single-item collections
-- **Cross-function level**: Follow call paths affected by the changes and read the callee implementations needed to verify behavior, including functions in unchanged files. Verify: (a) the caller correctly handles return values and error contracts; (b) `false`/`null` returned by async functions on failure is not silently ignored; (c) the caller does not assume that state set internally by the callee has already propagated when execution continues.
+Read each changed file in full. Follow calls into the implementations needed to verify behavior, including unchanged code.
 
-**Implicit communication channels**: Look for cases where one piece of code signals a result and the receiving side ignores it. Ask: does this function return a value that conveys success/failure? Is it checked? Does this async operation set state that a caller then reads immediately (before awaiting)? Are there event emitters with no listeners, or promises created but not awaited?
-
-**Incomplete coverage of a known input space**: When code handles a set of variants (regex patterns, switch/if-else chains, union type branches, event type handlers, HTTP status ranges), first establish which inputs must be handled correctly based on contracts, call paths, and the runtime environment, then check coverage. Do not equate "inputs we can imagine" with "features that must be supported." Where the contract requires coverage, common gaps include a text-processing regex that handles single-quoted strings but not double-quoted strings; a status-code handler that covers 4xx but not 5xx; and a union type handler that handles two of three variants.
-
-Unsupported input may only require rejection according to the contract, not new support. Do not dismiss security issues merely because malicious input is "unsupported": check whether an attacker can reach the relevant path through actual entry points, cross a trust boundary, or violate necessary constraints.
-
-**Guard correctness for the actual type space**: When you see a conditional guard, ask whether it correctly excludes every case the author intends to exclude, given how the language actually works. Common wrong assumptions: `typeof x === 'object'` also passes for `null` and arrays; `!value` rejects `0` and `""` as well as `null`/`undefined`; `x == null` catches both `null` and `undefined` (which can be intentional or a bug depending on context).
-
-For changed guards, filters and early returns, trace both a case that should be blocked and a nearby case that must proceed. Check whether the signal actually proves the business fact being inferred. For example, matching a revision may say nothing about whether a member is still desired.
-
-This dimension checks whether existing conditions are written correctly and whether branches required by the contract are missing; it does not demand new guards because more inputs can be imagined. When adding validation, extending an input boundary, or retaining old behavior, apply the [Compatibility Gate](references/compatibility-gate.md); a missing guard is not a candidate by itself unless a contract requires covering that input.
-
-**Refactoring regressions**: When code is structurally reorganized (component split, function extracted, call site changed), verify that specific non-default values — props with explicit values, config options set to non-defaults, thresholds, timeouts, limits — that were present in the old version still appear in the new version, or their absence is clearly intentional. The structural change is easy to verify correct; the dropped detail is easy to miss.
+- **Execution paths**. Check spelling, variable names, missing returns and copy errors. Trace concrete inputs through branches and loops, considering failure at each step.
+- **Signals across calls**. Verify return and error conventions. Trace ignored failures such as asynchronous `false` or `null` results, events without listeners and unawaited promises. Check operation completion and state propagation separately for premature reads.
+- **Input coverage**. Derive the full set of required inputs from contracts, real entry points and runtime conditions. Include types, events, status codes, format variants and applicable empty, singleton, boundary and malformed inputs. Compare each required case with actual branches to identify completely missing handling. Rejection may satisfy the contract. Flag a missing guard only when a contract or required security constraint demands handling the input. Even for unsupported inputs, check whether attackers can cross trust boundaries or violate required constraints through real entry points. Apply the [Compatibility Gate](references/compatibility-gate.md) when adding validation, expanding input boundaries or preserving old behavior.
+- **Guards and filters**. Check the full value range under the language's type and truthiness rules for both false acceptance and false rejection. In JavaScript, `typeof x === 'object'` also accepts `null` and arrays, while `if (!value) return` can reject valid zeros and empty strings. For each changed guard, filter or early return, trace a blocked case and a similar case that should proceed. Check whether the condition proves the business fact. For example, does a matching version establish that a member should remain?
+- **Refactoring regressions**. When restructuring code, including splitting components, extracting functions or moving call sites, compare explicit non-default values such as properties, configuration settings, thresholds, timeouts and limits against the baseline. Verify that omissions or resets were intentional.
 
 **Dimension 3: Historical Context Analysis**
 
-- Read git blame and history of modified code
-- Identify bugs in light of historical context
-- Check what patterns existed before and if changes break them
+Use `git blame` and the history of changed code to understand earlier patterns and their purpose. Check for broken constraints, new defects and regressions.
 
 **Dimension 4: Related Code Review**
 
-- Read related files that might be affected by changes
-- Check for patterns in sibling files that should be followed
-- Look for inconsistencies with existing code and verify whether they affect current behavior or violate applicable guidelines; implementation differences alone are not defects
-- Use related files to verify the impact of this PR, not as targets for incidental cleanup of old issues
+Read affected files and compare peer implementations. Report differences only when they affect the behavior under review or violate applicable rules. Exclude unrelated historical cleanup.
 
 **Dimension 5: Code Comment Compliance**
 
-- Read code comments in modified files
-- Ensure changes comply with guidance in existing comments
-- Check TODOs, FIXMEs, and documentation comments. Existing TODOs/FIXMEs do not automatically become work required by this PR; establish their relationship to the current goal or behavior changes
+Check changes against guidance in comments and documentation in modified files. Include existing TODOs and FIXMEs only when their relevance to this goal or behavior change is demonstrated.
 
 **Dimension 6: Failure Mode and Execution Scope Analysis**
 
-- For async operations: Is rejection/error handled? Could this cause unhandled promise rejection?
-- For external calls/APIs: What happens on timeout, network failure, or unexpected response?
-- For parsing code: What happens with malformed, truncated, or unexpected input?
-- For resource acquisition: Are resources properly released on error paths?
-- Ask: "If I were trying to break this code, what input would I use?"
-
-For destructive or externally visible actions, check which prerequisites must be established before the first irreversible step. Trace partial success, rejection and lost acknowledgements where reachable. Compare persisted state, events and retry decisions with what actually happened. Distinguish an attempted operation, acceptance and observed completion.
-
-**Execution scope mismatch**: Ask "where does this code actually run?" for anything that looks like it might execute at a broader or earlier scope than intended:
-- Module-level code (outside functions/classes): does it instantiate workers, open connections, register globals, or make network requests? These fire for every importer unconditionally.
-- Code in component render bodies that should be inside `useMemo`/`useCallback` (recomputed every render).
-- Subscriptions or timers set up outside `useEffect` (no cleanup, run during SSR, etc.).
-- Constructors or class field initializers that perform I/O or expensive work that should be deferred to an explicit `init()` call.
-- Code that assumes it runs once but is placed where it can run multiple times (e.g. inside a loop or a callback that fires repeatedly).
+- **Failure paths**. Construct inputs or execution conditions that challenge the implementation’s assumptions. Consider asynchronous rejection, timeouts, network failures, unexpected responses or parsing errors including malformed and truncated inputs. Check error handling and resource cleanup.
+- **Irreversible or externally visible operations**. Verify prerequisites before the first irreversible action. Trace reachable partial success, rejected requests and lost responses. Distinguish attempted, accepted and observed complete. Check persisted state, events and retry decisions against actual outcomes.
+- **Execution scope**. Verify callers, timing, frequency and cleanup. Check whether code that assumes it runs only once can actually run repeatedly. Check whether imports, construction, rendering (including server-side), loops or callbacks trigger expensive work, I/O, global registration, background tasks, subscriptions or timers too early, repeatedly or outside the intended scope.
 
 **Dimension 7: Test Coverage Gaps**
 
-Assess only behavior introduced or changed by this PR, necessary contracts, and regression risks. When reporting a test gap, identify the specific missing scenario and its risk or the applicable testing requirement. Do not demand coverage of historical branches merely because they are untested, and do not equate missing tests with proven runtime defects.
+Limit review to new or changed behavior, required contracts and regression risks. Verify that tests reach the target path and cover error paths, boundaries and required parser or regex input variants. For changed conditions, check both true and false outcomes. For multi-way branches, check every case required by the contract. Identify the missing scenario and risk or test requirement. Avoid unrelated historical coverage demands and do not infer a runtime defect from missing tests.
 
-- For new code paths: Is there a test that exercises this specific path?
-- For conditional branches: Are both/all branches tested?
-- For error handling code: Are error paths tested, not just happy paths?
-- For edge cases in the code: Is there a corresponding test case?
-- For parsing/regex: Are all input format variations tested?
-
-For critical regression tests, identify the behavior whose removal should make the assertion fail. Check whether another path, an unrealistic fixture, a mock or a skipped caller step could mask that failure. Use static reasoning or available validation evidence and state which. Recommend a focused negative control when needed. Do not claim a test was run without execution evidence.
+For critical regression tests, identify which assertion should fail if a specific behavior is removed. Check for false passes from alternate paths, unrealistic data, mocks or skipped steps. Suggest a counterexample when useful. Distinguish static reasoning from observed results and claim execution only with evidence.
 
 **Dimension 8: State Transition and Interaction Analysis (conditional)**
 
-- Start at the real entry point. Select high-risk paths where one operation changes another's inputs, eligibility, ordering or ability to progress. Prioritize shared objects and competing actions over exhaustive combinations.
-- Apply the following checks only when the change could make other work wait or extend an existing wait.
-  - Compare against the baseline to identify new or longer waits, for example after a change to a condition, early return, backoff or retry. Try reaching the same state through a different event. Trace return values into callers, break skipped functions down by responsibility and justify each operation that must wait.
-  - If operations can overlap, start one before triggering the wait. Hold the wait for a duration the system allows. Before release, compare the baseline and current version for prohibited actions and timely progress of independent work. Check which condition the next retry encounters and whether an earlier deadline slips. Then release the wait and check recovery. For example, waiting for an old member to exit may prevent replacement creation while updates already underway on other members still need to finish.
-  - For each affected critical operation, record “operation | should it wait and why | expected vs. observed or inferred outcome before release | evidence or gap”. Scheduling a retry or succeeding after release alone cannot establish progress during the wait.
-- Trace a representative sequence through subsequent executions until completion, a justified wait with a wake-up path, or a concrete failure. Distinguish observed, persisted, in-memory and external state where they can diverge.
-- Challenge a critical assumption between steps using a reachable change, such as partial success followed by a phase change or restart. Check both safety and progress. For example, if a retry relies on the triggering member remaining visible, check whether another cleanup path can remove it first.
-- Return the critical property, sequence, observed or inferred outcome and any unresolved evidence gap, even when no defect is found. Apply the same scope and evidence filters as other dimensions. Report material unverified paths as review limitations.
+Start at real entry points and prioritize high-risk interactions involving shared objects or competing operations. Trace how one operation changes another's inputs, conditions, order or progress without enumerating all combinations. Distinguish observed, persisted, in-memory and external state. Introduce reachable changes between steps, such as a state change or restart after partial success. If a retry relies on a member remaining visible, check whether cleanup could remove it first. Check safety and progress across executions until completion, a justified wait with a wake-up path or a concrete failure.
+
+Add these checks only if the change can introduce or extend a wait.
+
+- Compare with the baseline to locate the condition, early return, backoff or retry responsible. Try reaching the same state through a different event. Follow return values to callers and assess separately whether each skipped responsibility must wait. For example, waiting for an old member to exit may block creation of its replacement while updates already underway on other members must still finish.
+- Where operations can overlap, start one before triggering the wait and sustain the condition for a realistic duration. Before release, compare both versions for prohibited actions, timely independent progress, which conditions retries encounter again and whether they push back earlier deadlines. Then check recovery after release.
+- Record each critical operation, whether and why it should wait, expected versus observed or inferred results before release, and evidence or gaps. Scheduled retries or eventual success do not prove progress during the wait.
+
+Apply the common scope and evidence rules. Even with no findings, return key constraints, execution sequences, observed or inferred results and evidence gaps to the lead agent. List material unverified paths as review limitations.
 
 ### Step 5: Map Dependencies and Recheck Responsibility and Timing
 
-The main agent consolidates candidates, merges findings with a common root cause, and checks the following for each one. Verification may be delegated to other agents, but the main agent must apply the same criteria in the final selection. Neither an earlier conclusion nor agreement among multiple agents is evidence by itself.
+The lead agent consolidates root causes and independently applies the same criteria to make the final selection, even when rechecks are delegated. Assess each finding before considering proposed fixes or priorities. Prior conclusions and reviewer agreement do not count as evidence.
 
-The main agent groups the full diff by behavior, including changes with no reported defects, earlier fixes and tests. Build a dependency tree rooted in the acceptance goal from Step 3. Include both implemented changes and proposed remedies. Give distinct confirmed goals separate roots and evaluate shared dependencies once. A sentence suffices for a simple change.
+**Verify delivery dependencies**
 
-- **Prove necessity.** For every required edge, name the change removed, the triggering input and the acceptance criterion or constraint that would fail. Call relationships, shared files, sunk effort and PR numbers alone cannot establish prerequisites.
-- **Remove each branch in turn.** Consider reverting the branch and its exclusive remedies while preserving shared capabilities and required tests. Can the remainder ship independently? If so, split out work with independent value and omit repairs needed only by the removed implementation. Verify that all proposed removals also work together.
-- **Trace cascading fixes.** If a remedy adds state, retries or compatibility branches, return to the earliest optional choice. Compare removal and replacement with further repairs. Keep blockers active while the risky code remains.
-- **Check delivery order.** For related PRs, assess this PR alone, the related change alone and the combined behavior in the proposed order. Require a prerequisite only when the current PR cannot safely meet acceptance on its own and narrowing cannot remove that dependency. Identify untested combinations as inferences.
+Group the full change by behavior, including correct changes, earlier fixes and tests. Map existing changes and proposed fixes to each acceptance goal from Step 3. Analyze shared dependencies once. A sentence suffices for simple cases.
 
-Independently assess each candidate before adopting any proposed remedy or priority.
+- **Necessity**. Identify what removal, under which input, breaks which acceptance criterion or constraint. Calls, file proximity, code volume and PR numbers cannot establish dependencies alone.
+- **Separation**. Retain shared capabilities and essential tests. Model removing each optional branch with its dedicated fixes, then all removals together. Recommend splitting independent work and dropping redundant patches only if the remainder can ship independently.
+- **Fix chains**. When fixes add state, retries or compatibility branches, return to the earliest optional choice and compare withdrawal, replacement and further repair. Keep blockers while the risk remains.
+- **Order**. Assess this PR alone, the related PR first and both together. Mark unverified outcomes as inferred. Require a prerequisite PR only when this PR cannot safely meet acceptance criteria alone and narrowing cannot avoid the dependency.
 
-1. **Validity**: Re-read the code and necessary context. Verify the requirement basis, reachable trigger conditions, actual consequences, and whether upstream guarantees or downstream handling already address the issue.
-2. **Responsibility.** Compare the same input and initial state at the merge base and HEAD. Record previous behavior → current behavior → incremental harm, in time order for state changes. For an existing defect, identify newly reachable paths, affected users or consequences. If exposure is unchanged, name the acceptance criterion that would fail without a fix. If neither applies, classify it as unrelated. Flag missing evidence as an open question. Separate the regression from the underlying historical defect.
-3. **Confidence**: Score the strength of evidence that the issue is valid (0–100). Do not mix severity, frequency, or merge-blocking status into this score.
-4. **Timing**: Decide independently whether action is required before merge. Violations of this PR's acceptance requirements, compatibility commitments (with their source), necessary security or data constraints, and regressions in key functionality generally require action first. Rare but severe issues cannot be deferred solely because of low frequency. A deferral recommendation must explain the limits of the impact, temporary restrictions or mitigations, and why the PR's necessary constraints remain satisfied. Explicitly state when risk acceptance by a responsible owner is required but has not yet been confirmed.
-5. **Fix boundaries**: The proposal must address the proven issue without adding unrelated refactoring, features, or general-purpose frameworks. Compare reusing existing guarantees, a local fix, and adjusting or narrowing the current implementation. If a larger change is truly necessary, explain why smaller options are insufficient; do not mechanically minimize changed lines. A proposal must not preserve a proven defective behavior in the name of "behavioral consistency"; when proposing a compatibility branch, dual path, or migration switch, it must first read and apply the [Compatibility Gate](references/compatibility-gate.md) and state the conclusion, where the cost lands, and the migration or removal conditions. "There are downstream dependents" alone does not justify compatibility.
+**Recheck each candidate**
 
-**Shared Confidence Rubric (provide verbatim when delegating):**
+1. **Validity**. Reread relevant code. Verify requirements, reachability, consequences and whether upstream guarantees or downstream handling resolve the issue. Recheck cited rules and their scope.
+2. **Responsibility**. Compare the baseline and the version scoped in Step 1 with identical inputs and initial state. Use HEAD as an intermediate comparison for uncommitted work. Trace previous behavior → current behavior → added harm chronologically. Separate historical causes from newly exposed paths, affected parties or harm. Without an increase, prove necessity or classify as unrelated. Flag insufficient evidence as pending.
+3. **Confidence**. Score only evidence of validity, independently of frequency, severity, ownership and blocking status. For test gaps, score evidence that a specific risk or requirement lacks coverage.
+4. **Timing**. Resolve acceptance failures, critical regressions, broken compatibility commitments (cite sources) and material security or data risks before merge, even if rare or expensive. Justify deferral with impact limits, mitigations and how required constraints still hold. Keep blockers until any required owner acceptance is confirmed.
+5. **Fix boundaries**. Consider withdrawal or narrowing first, then existing guarantees, local fixes or replacement. Resolve the proven issue without unrelated changes. Justify large changes by explaining where smaller options fail. Line count alone cannot decide. Do not preserve known defects for consistency.
 
-- **0**: Contradicted by evidence, or does not withstand light scrutiny.
-- **25**: Speculative; key trigger conditions, expected behavior, or consequences lack evidence.
-- **50**: Some evidence exists, but a key premise that could change the conclusion remains unverified.
-- **75**: Requirements or contracts, reachable paths, and incorrect consequences have clear evidence. Major counterarguments have been checked, providing sufficient support that the issue is valid.
-- **100**: A complete, directly verifiable evidence chain exists, or the issue reproduces consistently under matching conditions. No key doubts about validity remain.
+**Confidence scale (share verbatim when delegating)**
 
-High confidence does not mean the issue is severe, frequent, or the current PR's responsibility. For project guideline issues, recheck the specific provision and its scope. For test gaps, score the evidence that a concrete risk or testing requirement lacks coverage, not a hypothetical runtime failure.
+- **0** Refuted or fails basic scrutiny.
+- **25** Speculative trigger, expectation or consequence.
+- **50** Partial evidence with an unresolved premise that could change the conclusion.
+- **75** Clear requirement or contract, reachable path and harm. Main counterevidence checked.
+- **100** Complete verifiable evidence or stable reproduction under matching conditions, with no material doubts.
 
 ### Step 6: Filter Findings, Compare Options and Classify Comments
 
-A formal finding must meet all of these conditions: expected behavior has a basis; the issue is introduced or amplified by this PR, or its resolution is a necessary dependency; trigger conditions and impact have evidence; confidence is >= 70; and no exclusion applies. Scope filtering takes precedence over scores. Do not retain out-of-scope issues because they score highly. A candidate asking to preserve old behavior or add a pass-through branch must have a conclusion from the [Compatibility Gate](references/compatibility-gate.md); without one it is an unverified compatibility claim and does not become a formal finding.
-
-- **Formal findings** — Decide timing and delivery separately. Apply the prerequisite test in Step 5 before requiring another PR to land first. State merge order and how to verify that the blocker is cleared. Opening an issue alone does not clear a blocker.
-- **Open questions**: Keep only key uncertainties that affect the current judgment. Explain what evidence is missing, how to confirm it, and which conclusion it affects. Do not move every low-confidence guess here or demand code changes as though these were confirmed defects.
-- **Out-of-scope items**: Omit by default. Only when requested by the user or genuinely worth mentioning, place them in a separate "Out-of-Scope Notes (Not Required Fixes for This PR)" section. Do not mix them into formal findings, issue counts, or merge blockers. A serious unrelated pre-existing issue may warrant a risk note, but must not be attributed to this PR.
+Check scope before score. Formal findings require introduction, amplification or necessary dependency, evidence of expected behavior, trigger and impact, confidence ≥ 70 and no exclusion. Apply the [Compatibility Gate](references/compatibility-gate.md) before retaining old behavior, relaxing validation or proposing dual paths or migration switches. Exclude compatibility claims without a verified outcome.
 
 #### Compare remedies
 
-Score only remedies within this PR’s responsibility. For each formal finding, first consider withdrawing or narrowing the change. Then consider a local fix, a prerequisite PR or a later issue. Score each viable option with a short rationale. One sufficient option is enough for simple cases. Confidence measures evidence only.
+For behavior changes and bug fixes, the lead agent weighs trade-offs once per root cause. A sentence suffices for simple cases.
+
+- **Likelihood and severity**. Describe real triggers, frequency and evidence. State unknown frequency explicitly. Never extrapolate production frequency from test reproducibility. For security issues, check who can trigger them deliberately. Assess harm given safeguards, affected parties, duration and recovery effort.
+- **Benefits and costs**. Compare with leaving behavior unchanged. Identify avoided harm and residual risk. Separate development and testing costs from recurring runtime and maintenance costs. Identify who pays, on which paths and how often. For example, an extra remote read on every reconciliation to avoid occasional idempotent retries warrants checking normal-load latency and throttling.
+- **Side effects**. For shared paths, waits or long-lived state, trace a scenario that should remain unaffected before and after the fix. Reject a remedy whose costs outweigh benefits without dismissing the finding. Keep current behavior and omit a low-value suggestion only if constraints hold and no further risk acceptance is needed.
+
+Define the delivery scope first. Score only viable in-scope options satisfying the same constraints and justify each. One sufficient option is enough for simple cases. Score differences cannot determine ownership, order or blocking status. Low implementation cost never expands PR responsibility. Split out independent improvements by default.
 
 | Score | Benefit given impact and exposure | Cost including tests, maintenance and regression risk |
 |---|---|---|
@@ -242,177 +193,84 @@ Score only remedies within this PR’s responsibility. For each formal finding, 
 | 4 | Important function restored | Cross-module changes or persistent state |
 | 5 | Outage, data loss or core goal failure prevented | Architecture, public contract or long-term compatibility changes |
 
-Decide the delivery boundary first. Use benefit and cost to compare remedies that satisfy the same constraints. Scores cannot determine ownership, merge order or blocking status. Split out independent improvements by default, even cheap ones. Resolve critical regressions, acceptance failures and material security or data risks before merge regardless of cost.
-
 #### Final review before reporting
 
-- Choose one label per item. **[Challenge]** raises an evidence-backed concern about the goal or architectural premise and identifies what would change the conclusion. **[Must]** requires eliminating a blocker before merge, including by reverting the relevant change. **[Narrow]** recommends removing an optional branch, listing dependent changes that can go with it and acceptance checks to retain. **[Follow-up]** identifies independent work worth pursuing and explains why deferral is safe. **[Drop]** is internal only. Omit low-value and duplicate suggestions and roll derivative work into the parent removal.
-- Report direction and narrowing proposals separately. A smaller alternative alone establishes no defect. Use [Must] for confirmed blockers and explain any change of direction or removal there to avoid double counting. Retain blockers pending any required risk acceptance. Omit routine polish by default.
-- A valuable independent risk may warrant a suggested comment such as “[Follow-up] This predates the PR. The change neither increases exposure nor depends on a fix. Please track … in a separate issue. This does not block the PR.” Give the concrete impact. Omit low-value observations. When authorized to post, preserve the classification and follow the repository’s language rules.
-- Each round, compare the combined proposals and earlier fixes with the original scope. Merge overlapping remedies. Check the cumulative state, dependencies, compatibility branches and test burden. If the combined work expands scope, reconsider narrowing the change and say what stays and what moves out.
+Choose one label per item.
 
-If there are no formal findings, report that no issues meeting the reporting criteria were found within the completed review scope. Retain any review limitations or key open questions; do not conclude from this alone that the PR is safe to merge.
+- **[Must]** Proven blocker. Consider withdrawal first. Include any direction or narrowing advice here. Prerequisite PRs must pass Step 5. Specify merge order and how to verify resolution. Filing an issue alone never clears a blocker.
+- **[Challenge]** Evidence undermines the goal or architectural premise. State what evidence would change the judgment.
+- **[Narrow]** Identify optional branches, dependent changes removable with them and retained acceptance criteria. A smaller option alone does not prove a defect.
+- **[Follow-up]** Independently valuable work safe to defer. Explain why it does not block.
+- **[Drop]** Internal only. Omit polish, low-value or duplicate suggestions and those made obsolete by withdrawing a parent branch.
+
+Before each summary, compare earlier changes and current recommendations with the original scope. Combine shared fixes and assess cumulative state, dependencies, compatibility branches and testing burden. If scope grows, revisit narrowing and specify what stays and what splits out.
 
 ### Step 7: Generate Report
 
-Start with the validity of the goal, minimum deliverable and review limitations. Both report variants may include [Challenge] and [Narrow] recommendations, including justified splits when no defects were found. For complex dependencies, show a short tree identifying what stays, what moves out, prerequisites and verification. Present formal findings next and summarize independent follow-ups last. Include only completed checks. Mark project guideline checks as inapplicable when no guidelines apply. Include open questions and out-of-scope notes as needed. Omit empty sections.
+Open with “Code Review”, branch, base, scope, file count and lines added and removed. Summarize goal validity, minimum deliverable and limitations (incomplete checks, reasons and impact). List only completed checks, marking inapplicable guidelines accordingly. Summarize sequences checked under Dimension 8 when applicable. Omit empty sections.
 
----
+1. List [Challenge] and [Narrow] separately, even without formal findings. For complex dependencies, show a short tree with retained, separate and prerequisite work and verification.
+2. Use the format below for formal findings. Count blocking and deferrable findings separately. If none qualify, say so within the completed scope. Retain limitations and key questions. This does not replace CI or establish merge safety.
+3. Include only questions affecting the conclusion. Identify missing evidence, how to verify it and the decision affected. Never treat open questions as confirmed defects requiring author changes.
+4. Summarize independent follow-ups. Separate out-of-scope reminders only when requested or materially useful. Explain consequences and why this PR is unrelated. Suggest separate tracking when useful. Exclude direction, optional narrowing, questions and unrelated historical issues from defect and blocker counts.
 
-## Code Review
+**{N}. [{Label}] {Summary} (confidence {score})**
 
-**Branch:** `{branch}` -> `{base}`
-**Files Changed:** {count} files (+{added}/-{removed} lines)
-
-### Formal Findings for This PR
-
-{Include only issues that pass every filter in Step 6:}
-
-**{N}. [{Label}] {Brief description}** (Confidence: {score})
-
-- **Location:** `{file}:{line_start}-{line_end}`; prefer the change that causes the issue, adding evidence locations in unchanged code where needed
-- **Requirement or Constraint Basis:** {References to requirements, contracts, or project guideline files and specific provisions}
-- **Relationship to This PR:** {Responsibility category; which change causes what behavior difference, or creates which necessary dependency}
-- **Details and Impact:** {Trigger conditions, actual versus expected results, and impact scope; distinguish static reasoning from actual verification}
-- **Decision** {Blocking status, current PR / prerequisite PR / later issue, rationale and any required risk acceptance}
-- **Options** {Remedy, benefit B/5, cost C/5, difference and rationale. Include alternatives when material.}
-
-```{language}
-{Relevant code snippet}
-```
-
-**Suggested Fix:** {A fix that satisfies current constraints, its boundaries, and rationale; justify any larger changes}
-
-```{language}
-{Provide a fix example when useful; do not present one implementation as the only acceptable option}
-```
-
-**Compatibility Trade-off:** {Conclusion (no compatibility / time-boxed / permanent) and its basis; scale of impact, cost of rejection, alternatives, and where the cost lands; time-boxed compatibility must state the migration method and removal condition; write "None" when no compatibility is involved}
-
-**Verification:** {Specific behavior or test scenarios to verify; explicitly mark verification that has not been performed}
-
-Count blockers and deferrable formal findings separately. Exclude direction discussions, optional scope reductions, open questions and unrelated historical defects from defect counts.
-
----
-
-If there are no formal findings, use this format:
-
----
-
-## Code Review
-
-**Branch:** `{branch}` -> `{base}`
-**Files Changed:** {count} files
-
-No issues within this PR's responsibility met the reporting criteria in the completed review scope. This does not replace CI or establish that key open questions have been resolved. Checks completed (retain only those actually performed):
-
-- Project guideline compliance (mark as not applicable if no guidelines apply)
-- Logic bugs and edge cases
-- Failure modes (error handling, async rejections)
-- Test coverage gaps
-- State transitions and interactions (only when performed, briefly name the sequence checked)
-- Changes inconsistent with historical context
-- Consistency with related code
-- Code comment compliance
-
-**Review Limitations:** {Incomplete checks, reasons, and their impact on the conclusion; omit if all checks were completed}
-
----
+- **Evidence**. Link the causal `file:lines` and specific requirements, contracts or guideline provisions. Include unchanged locations and relevant snippets as needed. State responsibility, trigger, expected versus actual behavior and impact. Separate inference and observation.
+- **Decision**. Give blocking status, delivery location (current PR, prerequisite PR or later issue), reasons and risk acceptance status.
+- **Remedy**. Specify scope, benefit B/5, cost C/5, difference and rationale. For changed behavior or bug fixes, include likelihood, severity, actual benefits and material side effects. Include alternatives or examples when useful without prescribing a single implementation.
+- **Compatibility**. Write “none” if inapplicable. Otherwise give dependents, commitment source, scale, rejection cost, alternatives, cost location and outcome (none, time-boxed or permanent). For temporary support include migration, owner and exit criteria.
+- **Verification**. Specify behaviors or test cases and mark unexecuted checks.
 
 ## False Positives to Ignore
 
-These should not enter the formal findings list (also provide this list to delegated reviewers):
+Share these exclusions when delegating.
 
-- Unrelated pre-existing issues: this PR neither introduces them, makes them reachable, nor amplifies their impact, and does not depend on their resolution
-- Something that looks like a bug but isn't
-- Issues linters/typecheckers/compilers catch (formatting, types, imports)
-- General code quality issues unless explicitly required by applicable project guidelines
-- Issues covered by project guidelines but suppressed by lint ignore comments
-- Intentional functionality changes that satisfy confirmed goals and necessary constraints; intent does not exempt changes from committed compatibility contracts, security, or data constraints
-- Compatibility demands for historical behavior with no demonstrable dependents: asking to preserve old behavior that conflicts with this change without naming a caller, contract, or data dependency
-- Defensive checks added for unreachable scenarios: the input cannot be reached from an external entry point or a supported caller, and no contract requires covering it
-- Compatibility options that fail the trade-off: the dependency is real, but the affected scale is small, rejection is cheap, or cheaper alternatives such as data migration or downstream fixes exist
-- Passing through objects split by timestamp, version, or source field: it binds validation to immutable data attributes and makes the branch permanent, and is rejected unless rejection causes irreversible loss
-- Issues noticed while reading related code without a proven causal relationship or necessary dependency to this PR
-- New feature demands beyond the confirmed support scope, unrelated refactoring, or generalization suggestions
-- Pure style nitpicks unrelated to correctness
+- Unrelated historical issues, out-of-scope features, unrelated refactoring or generalization. Intentional changes meeting goals and constraints are valid, but intent cannot waive compatibility, security or data obligations.
+- Pure style, general quality preferences without applicable rules, tool-detectable formatting, type or import issues and corresponding checks explicitly disabled by lint directives.
+- Guards for unreachable inputs without contractual obligations. Exclude compatibility proposals without dependency evidence or that fail the compatibility assessment. Never reject compatibility on scale alone. Weigh the consequences of rejection, recoverability and alternatives. Reject exemptions by time, version or origin by default. Exceptions must meet the gate’s permanent compatibility criteria.
 
 ## Candidates That Deserve Close Examination
 
-Do not skip these cases because they seem minor. They must still meet responsibility, evidence, and confidence requirements; do not report them without passing Step 6:
-
-- Missing error handling for async operations (unhandled promise rejections can crash Node.js)
-- Missing edge case handling in parsing/validation code
-- Incorrect capture group usage in regex
-- Test coverage gaps for new code paths
-- Potential null/undefined access without guards (only when the input can be reached from an external entry point or a supported caller; do not demand guards for unreachable scenarios)
-- Resource leaks on error paths
+Check unhandled async errors, parsing and validation boundaries, regex capture groups, reachable null or undefined access, resource leaks on failure and test gaps on new paths. Collect uncertainties as candidates and apply Step 6 without expanding author responsibility.
 
 ## Scope Judgment Examples
 
-| Scenario | Treatment |
-| --- | --- |
-| An upstream fix would eliminate the trigger for a workaround | [Challenge] Verify the versions and entry points covered by the upstream fix. Assess any remaining need for supported older callers separately. |
-| The goal is to stop a stale DELETE from deleting a same-name replacement. The patch also changes group rebuild ordering. | [Narrow] Keep UID preconditions, delete result handling and the same-name replacement test. If acceptance still passes without group ordering, review ordering and its retries separately. |
-| An architectural change preserves instance identity. An old defect remains reachable under the same configuration. | More intended rebuilds alone do not prove more failures. Let the architecture land first if the defect stays unchanged and acceptance holds. Eliminate any new path that can delete a replacement instance before merge. |
-| A dangling port reference was already possible. In-place updates now delete the only serving instance first, causing downtime. | [Must] Narrow the change to remove the new deletion path (outage prevention 5, single-module fix 2, difference +3) and verify the same input preserves the UID. Track general reference validation as a separate [Follow-up] across creation paths. |
-| This PR promises only JSON support; a suggestion asks for YAML support | An out-of-scope requirement; do not report it as a defect or demand its implementation. Reassess if an existing contract promises YAML |
-| A new caller passes `null`, causing an unchanged function to crash | If the path is reachable and violates a contract, this is the PR's responsibility; point to the new call and cite evidence from the existing function |
-| Reading a neighboring module reveals an old resource leak; this PR does not change its reachability or impact and does not depend on fixing it | Exclude from formal findings; add a separate out-of-scope risk note only if warranted |
-| A new feature depends on an existing parser that cannot handle valid input promised by this PR | Include once the necessary dependency is proven; compare fixing the parser with adjusting the current implementation, without demanding fixes for every old parser issue |
-| An internal function lacks duplicate validation, but all reachable entry points already provide reliable guarantees | Missing local validation alone is not a defect; reassess if a bypass or state change invalidates the guarantee |
-| A new critical branch lacks tests, while the module also has many historically untested branches | Explain the concrete risk or testing requirement for the new scenario; do not demand coverage of all historical branches |
-| An out-of-scope format can reach a public entry point and trigger an authorization violation or data corruption introduced by this PR | Do not dismiss the security risk because the format is unsupported; verify the entry point and impact. A fix may reject the input safely rather than support the format |
-| A new validation rejects historical invalid inputs that were never blocked before; a finding asks to keep an allow-through branch for them | Prove and weigh first; when there is no dependency, the scale is small with cheap rejection, or data migration can resolve it, reject under the same rule |
-| Old behavior has downstream callers or published data depending on it | The dependency is real, but still compare scale, cost of rejection, and alternatives; a time-boxed conclusion must state the migration plan and removal condition |
-| Passing through objects split by timestamp or version (for example, only records before a given date) | High cost and almost impossible to exit; unless rejection causes irreversible loss, fix the data or downstream first instead of branching inside validation |
+- **[Challenge]** An upstream fix may eliminate a workaround. Verify shipped versions and entry points. Assess remaining supported legacy paths separately.
+- **[Narrow]** To prevent stale DELETE requests removing a replacement Pod with the same name, keep UID preconditions, deletion result handling and replacement tests. Separate group ordering and retries if acceptance still holds without them.
+- **[Must]** A port reference could already fail, but an in-place update now deletes the only serving instance. Withdraw that path and verify UID retention for identical inputs (outage avoidance 5, single-module fix 2, difference +3). Track general validation separately.
+- More rebuilds alone do not prove more failures. Architecture can land first if existing risks have not increased and acceptance holds. Resolve any new path that deletes replacement instances first.
+- A new caller passes `null` and crashes an unchanged function. If reachable and contrary to contract, attribute the failure to the new call and cite the old function as evidence.
+- A legacy parser rejects newly promised input. Compare parser repair with caller changes and scope work to the proven dependency.
+- Avoid duplicate validation when all entry points enforce the guarantee. Check bypasses and intervening state changes. Safely reject unsupported formats that could trigger unauthorized access or data corruption.
 
 ## Notes
 
-- Do not check build results or attempt to build/typecheck - assume CI handles this
-- Use git commands to examine changes, not GitHub API
-- Make a todo list first; use a text checklist if no task-management tool is available
-- Cite and link each issue; when relying on project guidelines, cite the relevant file and specific provision
-- Focus on actionable issues that genuinely improve code quality
-- For complex logic (regex, parsers, state machines): DO perform deep semantic analysis
-- When uncertain about error handling or edge cases, collect the concern as a candidate and verify it first. Apply responsibility and evidence filters to the final report; do not expand the author's responsibility in the name of accepting false positives
-- By default, this skill delivers only review analysis and recommendations. Code changes, commits, posting comments, or creating issues require separate authorization
-- Reference: [Google's Code Review Guidelines](https://google.github.io/eng-practices/review/reviewer/looking-for.html)
+- Start with a task list, using text if needed. Use local Git, not the GitHub API. Leave building and type checking to CI and do not inspect build results.
+- Analyze regex, parser and state machine semantics in depth. Keep recommendations actionable.
+- Default to analysis and recommendations only. Code changes, commits, posting comments and creating issues require separate authorization. When authorized to post, retain these labels and follow repository language rules.
+- See [Google's Code Review Guidelines](https://google.github.io/eng-practices/review/reviewer/looking-for.html).
 
 ## Git Commands Reference
 
+Replace `origin/main` with the actual base branch. Follow Step 1 for scope. Read untracked files separately when included, as the working tree diff omits them.
+
 ```bash
-# Get current branch
 git branch --show-current
+git symbolic-ref --short refs/remotes/origin/HEAD
+base=$(git merge-base HEAD origin/main)
+git log --oneline "$base"..HEAD
+git diff "$base" HEAD
+git diff --stat "$base" HEAD
+git diff --name-only "$base" HEAD
 
-# Get base branch
-git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main"
+# Only when uncommitted changes are in scope
+git diff --cached
+git diff
+git ls-files --others --exclude-standard
+git diff "$base"
 
-# Get diff against base
-git diff origin/main...HEAD
-
-# Get changed files
-git diff --name-only origin/main...HEAD
-
-# Get diff stats
-git diff --stat origin/main...HEAD
-
-# Get commit log for branch
-git log --oneline $(git merge-base HEAD origin/main)..HEAD
-
-# Get git blame for a file
-git blame {file}
-
-# Get history for a file
+# Historical context
+git blame -- {file}
 git log --oneline -10 -- {file}
 ```
-
-## Invocation Examples
-
-This skill activates for:
-
-- "Review my changes"
-- "Code review before PR"
-- "Check my branch for issues"
-- "Review this before I open a PR"
-- "Pre-PR review"

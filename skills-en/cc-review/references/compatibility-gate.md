@@ -28,14 +28,14 @@ A new validation rejecting inputs that were never guaranteed does not amplify im
 
 Passing step 1 proves the dependency is real, not that changing behavior on the core path for it is justified. Compare each factor:
 
-- **Scale of impact**: How many objects are affected (data records, callers, trigger frequency), and whether they sit on the core business path. A handful of edge-case records that are themselves erroneous cannot justify a branch in core validation even when they have real dependents.
+- **Scale of impact**. Check record and caller counts, trigger frequency and whether the core path is affected. Small scale alone cannot rule out compatibility. Even for a single caller, check whether rejection could cause irreversible loss.
 - **Cost of not being compatible**: What actually happens when the input is rejected: production errors, data loss, financial loss, blocked downstream work, or only log noise. Repairable, replayable failures cost far less than irreversible data damage.
 - **Cheaper alternatives**: One-off data cleanup or bulk migration, fixing downstream consumers, correcting at the write path, or monitoring plus manual handling may be cheaper than dual branches on the read path. When a cheaper alternative exists, do not choose dual paths.
 - **Where the cost lands**: Compatibility logic isolated in a boundary adapter, migration script, or caller is affordable; compatibility logic inside core validation, invariants, or public contracts constrains every future rule change and is the most expensive form.
 
 ## Only three possible conclusions
 
-- **No compatibility**: The dependency does not hold, or it holds but the scale is small, rejection is cheap, or a cheaper alternative exists.
+- **No compatibility**. Choose this when the dependency is unproven. For a proven dependency, required constraints must still hold and either rejection has limited, recoverable consequences or a cheaper viable alternative exists.
 - **Time-boxed compatibility**: The dependency is real and rejection is costly, but the branch can be isolated at a boundary. It must come with a migration method, a migration owner, and a removal condition.
 - **Permanent compatibility**: All three must hold: it is a committed external contract, it cannot be eliminated by data migration or downstream changes, and rejection causes irreversible loss. If any condition fails, return to the previous two.
 
