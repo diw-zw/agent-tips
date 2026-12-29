@@ -1,0 +1,4 @@
+interface:
+  display_name: "Issue 驱动开发"
+  short_description: "从 Issue 追踪根因，比较局部修复与机制调整，验证回归风险"
+  default_prompt: "使用 $issue-develop 处理这个 Issue，先确认系统应保证的行为，再选择并验证能控制复杂度的方案。"
