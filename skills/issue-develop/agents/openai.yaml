@@ -1,4 +1,4 @@
 interface:
   display_name: "Issue 分析与开发"
-  short_description: "从需求推导必要的设计，权衡改动范围，验证修复与原有行为"
-  default_prompt: "使用 $issue-develop 处理这个 Issue，先确认哪些行为应当改变，判断现有机制是否必要，再实现并验证改动。"
+  short_description: "分析 Issue，确定必要的改动并验证新旧行为是否符合预期"
+  default_prompt: "用 $issue-develop 处理这个 Issue，确认预期行为，完成必要的改动并验证结果。"
