@@ -1,0 +1,4 @@
+interface:
+  display_name: "Issue 分析与开发"
+  short_description: "分析 Issue，确定必要的改动并验证新旧行为是否符合预期"
+  default_prompt: "用 $issue-develop 处理这个 Issue，确认预期行为，完成必要的改动并验证结果。"
